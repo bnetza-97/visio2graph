@@ -20,4 +20,4 @@ type_rules_prepend:
 #   - {color: '#ff0000', on: line, set: {type: storage, vlans: [40]}}
 
 context:
-  scope: file            # an address plan drawn on one page also applies to the other pages of the file
+  scope: document        # an address plan drawn on one page also applies to the other pages of the file

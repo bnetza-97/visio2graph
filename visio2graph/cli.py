@@ -100,7 +100,11 @@ def cmd_review(args):
         app = ReviewApp(args.inputs, args.config or [], args.out, True if args.llm else None, args.link_data)
     except ValueError as e:         # e.g. a review_config.yaml that was edited by hand and no longer loads
         sys.exit(f"{e}\nFix or delete {os.path.join(args.out, 'review_config.yaml')} and start again.")
-    srv = make_server(app, args.host, args.port)
+    try:
+        srv = make_server(app, args.host, args.port)
+    except (OSError, OverflowError) as e:
+        sys.exit(f"Cannot open the review page on {args.host}:{args.port} ({getattr(e, 'strerror', None) or e}). "
+                 f"Is another review still running? Otherwise choose another port, e.g. --port {args.port + 35 if 0 < args.port < 65000 else 8800}.")
     print(f"Review page: http://{args.host}:{args.port}/   (Ctrl+C to stop)\n"
           f"  corrections of single shapes -> {app.ov_path}\n"
           f"  settings and rules made in the page -> {app.rc_path}\n"

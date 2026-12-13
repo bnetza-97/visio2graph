@@ -76,8 +76,14 @@ def first_match(rules, feat, disabled=()):
 
 
 def validate(cfg):
-    """Return a list of problems in the rule lists (bad regexes, missing 'set')."""
+    """Return a list of problems: bad regexes, rules without 'set', words a setting does not know."""
+    from .gui import SETTINGS
     problems = []
+    for _, path, _, kind, options, _ in SETTINGS:
+        section, key = path.split(".")
+        val = (cfg.get(section) or {}).get(key) if isinstance(cfg.get(section), dict) else None
+        if kind == "choice" and val is not None and (not isinstance(val, str) or val not in options):
+            problems.append(f"{path}: '{val}' is not one of {', '.join(options)}")
 
     def walk(cond, where):
         if cond is not None and not isinstance(cond, dict):

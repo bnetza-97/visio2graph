@@ -1,0 +1,17 @@
+# For looking at all drawings in examples/diagrams at once:
+#   visio2graph review examples/diagrams -o demo -c examples/demo.yaml
+#
+# The seven files show seven unrelated networks. Some names and addresses occur in several of them
+# ("Internet", "DMZ", 10.0.0.2) without meaning the same thing, so nothing is joined across files.
+# For your own drawings of ONE network leave this out: there the same name in two files is the same device.
+merge:
+  scope: file
+
+# plain rectangles in enterprise_lab.vsdx: their names tell what they are (see cases/mixed_enterprise.yaml)
+type_rules_prepend:
+  - name: lab-clients-by-name
+    when: {role: node, has_master: false, text: '(?i)-(PC|RM)\b'}
+    set: {type: client}
+  - name: lab-servers-by-name
+    when: {role: node, has_master: false, text: '(?i)^(srv|server)[-_ ]?\d'}
+    set: {type: server}

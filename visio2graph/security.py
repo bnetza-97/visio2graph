@@ -174,12 +174,15 @@ def security_domains(g, cfg):
                 r["props"]["security_domain"] = side or next(iter(d))
             elif da == db == "boundary":
                 r["props"]["security_domain"] = "black"
-    # areas that are named red / black must agree with what the wiring says
+    # areas that are named red / black must agree with what the wiring says. Only in files that show a crypto gateway:
+    # the INSIDE of a firewall in another drawing is not a red network
+    files = lambda n: {str(k).rsplit("#", 2)[0] for k in n["props"].get("sources") or []}
+    here = set().union(*(files(g.nodes[c]) for c in crypto))
     rx = {side: re.compile(spec["words"], re.I) for side, spec in (cc.get("sides") or {}).items() if spec.get("words")}
     for r in g.rels.values():
         if r["type"] == "IN_ZONE":
             z, d = g.nodes[r["b"]], g.nodes[r["a"]]
-            zs = _side_of_text(z["props"].get("name") or "", rx)
+            zs = _side_of_text(z["props"].get("name") or "", rx) if files(d) & here else None
             ds = d["props"].get("security_domain")
             if zs and not ds:
                 d["props"]["security_domain"] = zs

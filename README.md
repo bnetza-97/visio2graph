@@ -15,7 +15,14 @@ This README is the reference.
     pip install .            # needs Python 3.9+ and PyYAML
     pip install .[neo4j]     # optional: direct push into Neo4j
 
-Or run without installing: `python -m visio2graph ...` from this folder.
+Or run without installing: `python3 -m visio2graph ...` from this folder (needs only PyYAML).
+
+## See it on the examples
+
+    python3 -m visio2graph review examples/diagrams -o demo -c examples/demo.yaml
+
+Open **http://127.0.0.1:8765/** in a browser; stop with Ctrl+C. What to try there:
+[docs/USAGE.md](docs/USAGE.md#2-first-run-ten-minutes).
 
 ## Use
 
@@ -184,6 +191,7 @@ Anything uncertain gets a review item instead of a silent guess.
 `bubble_campus.vsdx` (23 of 25 links exist only as bubbles, in seven ways of drawing a bubble, on two pages),
 `crypto_sites.vsdx` (five L2 / L3 crypto gateways, each telling red from black in a different way, plus two wiring
 mistakes) and `mixed_styles.vsdx` (ten devices, no two drawn the same way).
+`examples/demo.yaml` is for looking at all seven at once: they are unrelated networks, so nothing is joined across files.
 `examples/data/lab_link_metrics.csv` shows the format for values from outside the drawing.
 
 ## Drawn differently
@@ -225,6 +233,7 @@ counts on the device. Every device then gets its `security_domain`: red or black
 gateway without another gateway in between. Reported for review: a gateway with more black or red links than it
 has ports, a link whose side cannot be told, and devices that are reachable from a red *and* a black interface
 without passing a gateway (`mixed-domain`: a patch cable past the encryptor, or nested protection levels).
+An area name (`INSIDE`, `OUTSIDE`, `rotes Netz`) decides only in files that contain a crypto gateway.
 
     MATCH (d:Device {security_domain: 'red'})-[l:CONNECTED_TO]-(x:Device {security_domain: 'black'}) RETURN d.name, x.name   // must be empty
     MATCH (c:Device {type: 'crypto_gateway'})-[:HAS_INTERFACE]->(i {side: 'black'}) RETURN c.name, c.crypto_layer, i.name
@@ -277,13 +286,18 @@ All features and options are documented in `visio2graph/default_config.yaml`.
 `visio2graph review ...` (editable) and `report.html` (read-only) are the same page:
 
 - **Drawing**: every page as it was interpreted - devices coloured by kind, links, flows with arrow heads,
-  bubbles, notes boxes, which loose text went where, the port / address stored for each link end.
+  bubbles, notes boxes, which loose text went where, the port / address stored for each link end. Texts are placed
+  where they cover neither each other nor another link, as far as the page leaves room.
 - **Graph**: the result, with a choice of layout. *As drawn* uses the stored positions. *Force-based* untangles.
   *Hierarchical* puts the WAN / perimeter on top and counts hops downwards (or levels by kind of device,
   `visualization.tiers`); any device can be made the top. *Weight-based* places devices so that distance follows
   a numeric link property - `cost`, `speed_mbps`, `lag_size`, or anything added later such as `latency_ms`;
   whether a low or a high value means "close" is `visualization.weights`. Devices can be dragged.
-  Show one page or everything; label links with ports, addresses or the weight.
+  Show one page or everything (networks without a connection are laid out separately); label links with ports,
+  addresses or the weight.
+- **Search, zoom, panel**: the search box covers all pages, Enter / Shift+Enter go to the next / previous hit;
+  **+**, **−**, **Fit** or the mouse wheel zoom; the border of the side panel can be dragged; the legend below the
+  picture lists what the page shows.
 - **Selection**: how the shape was read and what is stored for it, each value with its type; all addresses of
   a device with port, VLAN, role and what they were completed from; ports with kind, speed, bundle, peer.
 - **Review**: the remarks of the conversion, filterable by kind, each with a line on what to do about it.
@@ -320,7 +334,12 @@ one of several parallel links, every other column becomes a typed property.
 - The same name on several pages / files is one device (`merge.scope: global | file | page`), unless the drawings
   contradict each other - another serial number, loopback or management address, the same port with two addresses,
   another bare address under the name. Then they stay separate and `same-name` is reported
-  (`merge.on_conflict: split | merge`).
+  (`merge.on_conflict: split | merge`). A shared address joins a nameless device with another drawing of it, but never
+  devices of different kinds (`duplicate-ip`).
+- Areas follow the same two settings; the contradiction is two areas of one name whose networks do not overlap.
+  A name on several separate boxes of one page is a caption (`repeated-name`), except for zones, OSPF areas, AS, VLANs
+  and subnets, whose name is their identity.
+- Files that show unrelated networks: `merge.scope: file`.
 - Address plans, VLAN tables and colour keys apply to all pages of their file (`context.scope: document | page`),
   never to other files; addresses completed from another page are reported once per page.
 - Bubbles pair up within a page first (`references.scope`).
@@ -337,8 +356,8 @@ one of several parallel links, every other column becomes a typed property.
 
 ## How it is tested
 
-    python -m pytest tests -q            # self-contained; what needs a download, Chrome + Playwright or Neo4j is skipped
-    python tests/fuzz.py 300 1 your.vsdx # damage copies of a drawing at random; any crash is a bug in the tool
+    python3 -m pytest tests -q            # self-contained; what needs a download, Chrome + Playwright or Neo4j is skipped
+    python3 tests/fuzz.py 300 1 your.vsdx # damage copies of a drawing at random; any crash is a bug in the tool
     tests/fetch_corpus.sh                # downloads public files (git and curl, ~80 MB) into tests/corpus; the next run uses them
     eval "$(tests/neo4j_up.sh)"          # starts a throw-away Neo4j in Docker; the next run tests against it
     tests/neo4j_up.sh down               # removes it
@@ -371,6 +390,7 @@ one of several parallel links, every other column becomes a typed property.
 | a file with three site pages that all contain `SW1` and `R1`, plus one shared firewall | several networks in one file | 3 + 3 separate devices, the firewall once; with `merge.on_conflict: merge` or `merge.scope: page` as configured |
 | the review page as an editor, through its HTTP interface and in Chrome | rules from corrections, settings, switching rules off, colour keys, accepting remarks, refusing broken input | a rule made from one shape types all 3 like it and is used by `convert` afterwards; every bad input is refused with nothing saved |
 | review page in headless Chrome | the page itself | no script errors; as-drawn positions match the drawing, the hierarchy runs WAN -> firewall -> routers -> switches -> clients, drawn lengths follow `latency_ms` (correlation > 0.9) |
+| every page of the examples and 18 pages of real drawings looked at in the review page, in both views; phone size and dark mode on an example page; the faults found are now measured (`tests/test_page.py`) | what a person sees | link texts stand at their own end and on no other link, unconnected networks do not overlap, long names wrap, search goes through all pages |
 
 The draw.io files state which devices each link joins and which label sits at which end; `tests/drawio2vsdx.py`
 turns them into Visio files, optionally removing glue, detaching captions, dropping names and stencils, and

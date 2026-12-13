@@ -18,6 +18,7 @@ import make_examples3 as mk                                     # noqa: E402
 from make_examples import Page                                  # noqa: E402
 from vsdx_builder import Sh, write_vsdx                         # noqa: E402
 from visio2graph.app import run, write_outputs, enrich_links, load_overrides, clean_overrides, safe_key   # noqa: E402
+from visio2graph.cli import main as cli                         # noqa: E402
 from visio2graph.config import load_config, merge               # noqa: E402
 from visio2graph.extract import extract, to_mbps                # noqa: E402
 from visio2graph.readers.common import fnum                     # noqa: E402
@@ -49,9 +50,72 @@ def test_examples_exist_and_convert_cleanly(tmp_path, cfg):
     assert len(FILES) == 7
     res = run(FILES, cfg)
     assert res.errors == [] and fuzz.check(res, cfg, str(tmp_path / "out")) == []
-    assert not [r for r in res.graph.review if r["kind"] in ("same-name", "duplicate-ip")]
-    # two of the example networks happen to use the name FW-EDGE, once with a switch icon: joined, and pointed out
-    assert [r["message"] for r in res.graph.review if r["kind"] == "type-conflict"] == ["'FW-EDGE' is drawn as different kinds: switch, firewall"]
+    # seven unrelated networks in one graph: what only looks the same is kept apart, and said so
+    by_kind = {k: [r["message"] for r in res.graph.review if r["kind"] == k] for k in ("same-name", "duplicate-ip", "type-conflict")}
+    assert len(by_kind["same-name"]) == 1 and by_kind["same-name"][0].startswith("'DMZ' stands for 2 different areas")
+    assert len(by_kind["duplicate-ip"]) == 1 and "10.0.0.2 is used by devices of different kinds, kept separate" in by_kind["duplicate-ip"][0]
+    assert by_kind["type-conflict"] == []
+
+
+def test_the_example_command_of_the_manual(tmp_path):
+    """examples/demo.yaml: all example drawings at once, nothing joined across files."""
+    res = run(FILES, load_config(os.path.join(ROOT, "examples", "demo.yaml")))
+    assert res.errors == []
+    assert not [r for r in res.graph.review if r["kind"] in ("same-name", "duplicate-ip", "type-conflict")]
+    for n in res.graph.nodes.values():
+        if n["label"] in ("Device", "Zone"):
+            assert len({k.rsplit("#", 2)[0] for k in n["props"]["sources"]}) == 1, n["uid"]
+
+
+def test_areas_follow_the_merge_settings_like_devices(cfg):
+    dmz = lambda **m: [n for n in run(FILES, {**cfg, "merge": {**cfg["merge"], **m}}).graph.nodes.values()
+                       if n["label"] == "Zone" and n["props"]["name"] == "DMZ"]
+    assert len(dmz()) == 2 and len(dmz(on_conflict="merge")) == 1 and len(dmz(scope="file")) == 2
+    assert {tuple(n["props"]["cidrs"]) for n in dmz()} == {("172.16.5.0/24",), ("192.0.2.0/27",)}
+
+
+def test_two_areas_with_the_same_caption_on_one_page_stay_two(tmp_path, cfg):
+    """Found by looking at a real hub-and-spoke drawing: both links went to the same 'Spoke network'."""
+    def spokes(name, gap=500):
+        p = Page(1200, 400)
+        fw = p.dev(mk.FW, 600, 200, text="fw-hub", size=(60, 60))
+        for i, x in enumerate((600 - gap, 600 + gap)):
+            p.box(x - 130, 80, x + 130, 320, text=name, fill="#e8eef4")
+            p.link(fw, p.dev(mk.RTR, x, 200, text=f"rtr-{i}", size=(60, 60)))
+        f = str(tmp_path / "hub.vsdx")
+        write_vsdx(f, mk.M, [{"name": "Hub", "w": p.w, "h": p.h, "shapes": p.shapes, "connects": p.connects}])
+        g = run([f], cfg).graph
+        zones = [n["uid"] for n in g.nodes.values() if n["label"] == "Zone"]
+        return len(zones), len({r["b"] for r in g.rels.values() if r["type"] == "IN_ZONE" and "rtr" in r["a"]}), [r["kind"] for r in g.review]
+    n, used, kinds = spokes("Spoke network")
+    assert (n, used) == (2, 2) and "repeated-name" in kinds
+    n, used, kinds = spokes("OSPF Area 0")                       # here the name says what it is, wherever it is drawn
+    assert (n, used) == (1, 1) and "repeated-name" not in kinds
+
+
+def test_inside_and_outside_are_red_and_black_only_where_a_gateway_is_drawn(cfg):
+    for n in run(FILES, cfg).graph.nodes.values():
+        if n["label"] == "Device" and n["props"].get("security_domain"):
+            assert any(k.startswith("crypto_sites.vsdx") for k in n["props"]["sources"]), n["uid"]
+
+
+def test_a_word_a_setting_does_not_know_is_refused(tmp_path):
+    f = tmp_path / "c.yaml"
+    f.write_text("context: {scope: file}\n", encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        cli(["convert", FILES[0], "-o", str(tmp_path / "o"), "-c", str(f)])
+    assert "context.scope: 'file' is not one of document, page" in str(e.value)
+
+
+def test_a_port_in_use_is_a_clear_message(tmp_path):
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        with pytest.raises(SystemExit) as e:
+            cli(["review", FILES[0], "-o", str(tmp_path / "o"), "--port", str(port)])
+    assert f"Cannot open the review page on 127.0.0.1:{port}" in str(e.value) and "--port" in str(e.value)
 
 
 def test_result_does_not_depend_on_run_or_file_order(cfg):

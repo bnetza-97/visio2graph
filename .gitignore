@@ -4,3 +4,7 @@ build/
 dist/
 .pytest_cache/
 tests/corpus/
+# output folders of the commands in the manual
+/demo*/
+/out/
+/v2g_out/

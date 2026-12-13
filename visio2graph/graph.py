@@ -101,12 +101,37 @@ def _conflict(a, b):
     return bool(ba and bb and not set(ba) & set(bb))     # "SW1 / 10.1.0.2" here, "SW1 / 10.2.0.2" there
 
 
-def _identity_groups(group):
+def _other_kind(a, b):
+    """A switch and a firewall; not 'switch' and 'core_switch', and nothing is known about 'unknown'."""
+    ta, tb = a.type or "unknown", b.type or "unknown"
+    return "unknown" not in (ta, tb) and ta not in tb and tb not in ta
+
+
+def _other_area(a, b):
+    """Two areas of the same name that lie in different networks ('DMZ 10.1.0.0/24' here, 'DMZ 10.2.0.0/24' there)."""
+    na, nb = ([ipaddress.ip_network(c, strict=False) for c in u.ex.get("cidrs")] for u in (a, b))
+    return bool(na and nb) and not any(x.version == y.version and x.overlaps(y) for x in na for y in nb)
+
+
+_NAMED_BY_CONTENT = {"security_zone", "red_zone", "black_zone", "ospf_area", "autonomous_system", "subnet", "vlan"}
+
+
+def _pieces(units):
+    """Boxes of one page that touch each other are pieces of one area."""
+    parts = []
+    for u in units:
+        a = u.bbox
+        near = [p for p in parts if any(a[0] <= v.bbox[2] and a[2] >= v.bbox[0] and a[1] <= v.bbox[3] and a[3] >= v.bbox[1] for v in p)]
+        parts = [p for p in parts if p not in near] + [[v for p in near for v in p] + [u]]
+    return parts
+
+
+def _identity_groups(group, conflict=_conflict):
     """Split shapes that share a name into sets that can be the same device. Shapes on the same page never
     conflict here (repeated names on one page are handled before)."""
     parts = []
     for u in group:
-        home = [p for p in parts if not any(_conflict(u, v) for v in p)]
+        home = [p for p in parts if not any(conflict(u, v) for v in p)]
         if len(home) == 1:
             home[0].append(u)
         elif not home:
@@ -304,8 +329,15 @@ def build_graph(results, cfg):
         for ip, group in by_ip.items():
             names = {mname[u.key] for u in group if mname[u.key]}
             if len(group) > 1 and len(names) <= 1:
-                for u in group[1:]:
-                    uf.union(group[0].key, u.key)
+                # an address alone does not make a switch and a firewall one device (10.0.0.2 exists in every lab)
+                parts = _identity_groups(sorted(group, key=lambda u: not mname[u.key]), _other_kind)
+                for part in parts:
+                    for u in part[1:]:
+                        uf.union(part[0].key, u.key)
+                if len({uf.find(part[0].key) for part in parts}) > 1:
+                    g.review.append({"key": group[0].key, "kind": "duplicate-ip", "severity": "warn",
+                                     "message": f"address {ip if isinstance(ip, str) else ip[1]} is used by devices of different kinds, "
+                                                "kept separate: " + ", ".join(f"'{p[0].display()}' ({p[0].type}, {p[0].doc.name})" for p in parts)})
             elif len(names) > 1:
                 g.review.append({"key": group[0].key, "kind": "duplicate-ip", "severity": "warn",
                                  "message": f"address {ip if isinstance(ip, str) else ip[1]} is used by several devices: "
@@ -480,19 +512,47 @@ def build_graph(results, cfg):
                 g.rel("HAS_VLAN", uid, add_vlan(v, u.doc))
 
     # ---- zones
-    zone_uid = {}
+    # the same name is the same area, within merge.scope and unless the networks written on them contradict each other
+    zone_uid, same_area = {}, {}
+    for doc, page, units in results:
+        for u in units:
+            if u.role != "container":
+                continue
+            ident = slug(u.name) if u.name else (u.ex.get("cidrs") or [""])[0]
+            if not mc.get("zones", True) or not ident:
+                zone_uid[u.key] = f"zone:{slug(u.key)}"
+                continue
+            within = mc.get("scope", "global")
+            where = "" if within == "global" else f"{slug(doc.name)}:" if within == "file" else f"{slug(doc.name)}#{page.index}:"
+            same_area.setdefault(f"zone:{where}{ident}", []).append(u)
+    for uid, group in same_area.items():
+        # "Spoke network" written on two boxes of one page is a caption, as with devices; "OSPF Area 0" in two places is one area
+        if group[0].name and not mc.get("same_page", False) and not any(u.type in _NAMED_BY_CONTENT for u in group):
+            on_page = {}
+            for u in group:
+                on_page.setdefault((u.doc.name, u.page.index), []).append(u)
+            pieces = [p for us in on_page.values() for p in _pieces(us)]
+            if len(pieces) > len(on_page):
+                for p in pieces:
+                    for u in p:
+                        zone_uid[u.key] = f"zone:{slug(p[0].key)}"
+                g.review.append({"key": group[0].key, "kind": "repeated-name", "severity": "info",
+                                 "message": f"'{group[0].name}' is written on {len(pieces)} separate areas; taken as a caption, the areas stay separate"})
+                continue
+        parts = _identity_groups(group, _other_area) if mc.get("on_conflict", "split") == "split" else [group]
+        for part in parts:
+            for u in part:
+                zone_uid[u.key] = uid if len(parts) == 1 else f"{uid}@{slug(part[0].key)}"
+        if len(parts) > 1:
+            g.review.append({"key": group[0].key, "kind": "same-name", "severity": "info",
+                             "message": f"'{group[0].name}' stands for {len(parts)} different areas: " + "; ".join(
+                                 f"{p[0].doc.name} › {p[0].page.name} ({', '.join(p[0].ex.get('cidrs')[:2])})" for p in parts) + ". Kept separate"})
     for doc, page, units in results:
         for u in units:
             if u.role != "container":
                 continue
             cidrs = u.ex.get("cidrs")
-            if mc.get("zones", True) and u.name:
-                uid = f"zone:{slug(u.name)}"
-            elif mc.get("zones", True) and cidrs:
-                uid = f"zone:{cidrs[0]}"
-            else:
-                uid = f"zone:{slug(u.key)}"
-            zone_uid[u.key] = uid
+            uid = zone_uid[u.key]
             asns = u.ex.get("asns")
             g.node(uid, "Zone", name=u.name or (cidrs[0] if cidrs else ""), type=u.type, cidrs=cidrs,
                    vlans=u.ex.get("vlans"), ospf_areas=u.ex.get("ospf_areas"), asn=asns[0] if len(asns) == 1 else None,

@@ -4,6 +4,14 @@ This guide takes you from a folder of Visio files to a reviewed graph in Neo4j. 
 your diagrams are drawn. You do not have to edit a config file at any point: everything that needs adapting can be
 done in the review page, which writes an ordinary config file for you.
 
+**Just want to see it?** In the folder of the tool (the one with `README.md`):
+
+    pip install PyYAML                       # once; often already there
+    python3 -m visio2graph review examples/diagrams -o demo -c examples/demo.yaml
+
+Then open **http://127.0.0.1:8765/** in a browser on the same computer. Stop with Ctrl+C in the terminal.
+[Section 2](#2-first-run-ten-minutes) explains what you see and how to go on with your own files.
+
 Contents: [1 Install](#1-install) · [2 First run](#2-first-run-ten-minutes) · [3 Pick a starting config](#3-pick-a-starting-config) ·
 [4 The review page](#4-the-review-page) · [5 Fixing what is wrong](#5-fixing-what-is-wrong-in-the-page) ·
 [6 What each remark means](#6-what-each-remark-means-and-what-to-do) · [7 Where your changes live](#7-where-your-changes-live) ·
@@ -18,12 +26,33 @@ Contents: [1 Install](#1-install) · [2 First run](#2-first-run-ten-minutes) · 
 
     pip install .            # in the unzipped folder; needs Python 3.9 or newer, installs PyYAML
 
-Nothing else is required for `.vsdx`, `.vsdm` and `.vdx`. Old binary `.vsd` files additionally need Microsoft Visio
+Nothing else is required for `.vsdx`, `.vsdm`, `.vstx` and `.vdx`. Old binary `.vsd` files additionally need Microsoft Visio
 or LibreOffice on the same computer (they are converted on the fly). Neo4j is only needed for the last step.
 
-Without installing, every command also works as `python -m visio2graph ...` from the unzipped folder.
+Without installing, every command also works from the unzipped folder: write `python3 -m visio2graph` instead of
+`visio2graph` (on Windows `py -m visio2graph`). Only PyYAML has to be there. If a command in this guide gives
+"command not found", use this form.
 
 ## 2 First run (ten minutes)
+
+### The example drawings
+
+    visio2graph review examples/diagrams -o demo -c examples/demo.yaml
+
+After a few seconds the terminal shows `Review page: http://127.0.0.1:8765/`. The browser is not opened
+for you: enter that address yourself. You get seven drawings with twelve pages, 132 devices and 141 links, and 17
+remarks, some of them about mistakes drawn on purpose. The seven files are unrelated networks; `examples/demo.yaml`
+therefore keeps equal names in different files apart. Things to try:
+
+1. Choose `enterprise_lab.vsdx › Main Site` at the top and compare **Drawing** with **Graph**.
+2. Click the router `EDGE`: *Selection* lists its ports and addresses and what each short address was completed from.
+3. Type `172.16.1.` in the search box and press Enter a few times.
+4. Open **Review** and click a remark: the page jumps to the shape.
+5. In **Graph**, set *Layout* to *hierarchical* and *Show* to *all pages and files*.
+
+Everything you change goes to the folder `demo/`; delete it to start afresh. The drawings are never changed.
+
+### Your own drawings
 
 Start with **two or three typical drawings**, not the whole stock.
 
@@ -38,7 +67,15 @@ pictures? And is there a naming habit (`sw-…`, `fw-…`) the kind of a device 
 Leave it running while you work; stop it with Ctrl+C. Everything you change in the page is saved in `out/` and is
 used again the next time, by `review` and by `convert` alike.
 
+The page can only be reached from the same computer. If the start ends with "Cannot open the review page", port 8765
+is taken, often by a `review` that is still running in another terminal. Stop that one, or add `--port 8800` and open
+that number instead. If the tool runs on another machine, open a tunnel from yours with
+`ssh -L 8765:127.0.0.1:8765 user@machine` and then use the same address. There is no login, so do not use
+`--host` to open the page to a network you do not trust.
+
     visio2graph convert  my_diagrams/ -o out         # the same without the page: just write the results
+
+`out/report.html` is the page as a file: double-click it. It shows the same views but cannot change anything.
 
 `out/` then contains:
 
@@ -70,19 +107,40 @@ situations; each is short and commented. Give one or several with `-c` (later on
 Not sure which one fits? Start without any. The review page shows what is missed, and the fixes you make there
 amount to your own config.
 
-To try the tool before touching your own files, the matching example drawings are in `examples/diagrams/`:
+The matching drawings are in `examples/diagrams/`; to see one with its config:
 
-    visio2graph review examples/diagrams -o demo -c examples/cases/mixed_enterprise.yaml
+    visio2graph review examples/diagrams/cisco_ports.vsdx -o demo_cisco -c examples/cases/cisco_ports.yaml
+
+A misspelt section or a word a setting does not know stops the run with a message that names the allowed ones.
 
 ## 4 The review page
 
-At the top: **Drawing | Graph**, the page selector, a search box (names, addresses, ports, VLANs) and counters.
+At the top: **Drawing | Graph**, the page selector, a search box, *show ignored* (in the Drawing: also show the shapes
+that were left out), **Re-run rules** (apply the rules
+again, e.g. after editing `out/review_config.yaml` by hand) and counters. The drawings themselves are read when `review`
+starts: after changing one in Visio, stop it with Ctrl+C and start it again.
+
+- **Search** looks for names, addresses, ports and VLANs on *all* pages and says how many it found and how many of
+  them are on this page. Enter goes to the next one, Shift+Enter to the previous one, changing the page if needed.
+- **Move and zoom**: drag the background, scroll or pinch, or use **+**, **−** and **Fit** (everything in view).
+- Drag the **border of the right-hand panel** to make it wider, for long tables.
+- The **legend** below the picture explains the colours and line styles of the page shown.
 
 - **Drawing** shows each page as it was *interpreted*, as a schematic: devices as boxes coloured by kind, links as
   lines (a filled end = glued in Visio, a hollow end = found by position, an orange end = open), bubbles as
-  circles, areas as dashed frames, loose texts with a thin line to what they were attached to. It is not a
-  rendering of the Visio page, on purpose: it shows what the tool understood.
-- **Graph** shows the result. Layouts: as drawn, force-based, hierarchical, weight-based. Drag devices to move them.
+  circles, areas as dashed frames, notes as dotted blue frames, loose texts in dashed boxes with a thin line to what
+  they were attached to (orange box: to nothing). Small green boxes at a link end are the port and address
+  *stored* for that end. Devices without a name in grey show the name of their stencil. It is not a rendering of
+  the Visio page, on purpose: it shows what the tool understood.
+- **Graph** shows the result. Drag devices to move them; the options above it:
+
+| option | meaning |
+|---|---|
+| Layout | *as drawn*; *force-based* (untangled); *hierarchical* (top-down from the WAN, from the selected device, or by kind of device); *weight-based* (distance follows a number on the links, such as `latency_ms`) |
+| Show | this page, or all pages and files. With *as drawn* the pages stand side by side; in the other layouts networks without a connection are placed next to each other |
+| Labels | ports, addresses, the weight, or names only |
+| areas / flows | show or hide area frames and firewall flows |
+| Reset | compute the layout again: undoes dragging, shows everything |
 
 The tabs on the right:
 
@@ -176,17 +234,21 @@ Colours used in a coloured VLAN table or a legend are learned without this.
 | `self-loop` | both ends found the same shape | pick the right device for one end |
 | `ambiguous-label` | a text could belong to two things about equally | check *belongs to*, pick the other one if wrong |
 | `orphan-text`, `stray-caption` | a text that belongs to nothing found | pick what it belongs to, or role `ignore`; many: Rules › Texts |
-| `repeated-name` | one name labels several shapes on a page ("Access switch") | nothing, it is taken as a caption |
-| `same-name` | equal names on different pages, but the pages contradict each other | Rules › Devices |
+| `repeated-name` | one name labels several shapes or areas on a page ("Access switch", "Spoke network") | nothing, it is taken as a caption |
+| `same-name` | equal names on different pages or in different files, but the drawings contradict each other (devices: serial number, addresses; areas: different networks); kept apart | nothing if they are different things; else Rules › Devices |
 | `type-conflict` | one device is drawn with different icons | set the kind on one of the shapes |
-| `duplicate-ip` | two differently named devices share an address | check the drawing |
+| `duplicate-ip` | an address is shown by devices with different names, or of different kinds (a switch and a firewall); they are kept apart | check the drawing; files of unrelated networks: Rules › Devices › *within one file* |
 | `unresolved-ip` | a short address (`.254`) and no network for it | enter the *network* on the shape or the link |
 | `ambiguous-address` | a short address fits several declared networks | enter the *network*, or state a colour key |
 | `address-plan-other-page` | short addresses were completed from a plan on another page | fine if the pages belong together; else Rules › Addresses |
+| `ambiguous-reference` | a bubble sits equally close to two devices; the first was taken | check the link, set its *end a* |
+| `maybe-step-numbers` | circles 1, 2, 3 … were read as bubbles but may number the steps of an explanation | switch off the rule `bubble` under Rules › Rules at work, or role `ignore` |
 | `unmatched-reference` | a bubble without a partner | check the content in the drawing (case matters), or role `label` |
 | `reference-group` | three or more equal bubbles | Rules › Bubbles decides how they are joined |
 | `crypto-sides` | red / black of a gateway link could not be told, or too many links on a side | write `red` / `black` at the link end, colour the line, or extend the words (Advanced: `crypto.sides`) |
 | `mixed-domain` | a device is wired to a red and a black interface without a gateway between | check the wiring; this is what the check is for |
+| `domain-mismatch` | a device stands in an area named red / black but is wired to the other side | check the cable or the name of the area |
+| `unnamed-device` | a device without a name (only if `review.flag_unnamed` is on) | enter a *name* |
 | `link-data-unmatched` | a row of a `--link-data` file names two devices that have no link | check the names in the CSV |
 
 The Review tab has a filter by kind: work through one kind at a time. Fixing the cause of a frequent remark with a
@@ -224,6 +286,16 @@ simply another address under the name. This is reported as `same-name`. If your 
 still show different networks, set *Rules › Devices › The same name means the same device* to *within one file*
 or *never*.
 
+**Files of unrelated networks in one run** (several customers, a collection of examples): set it to *within one file*
+from the start. Otherwise two firewalls that both happen to be called `FW-EDGE` become one. A shared address alone
+never joins devices of different kinds.
+
+**Areas** (`DMZ`, `Site A`, a subnet box) follow the same setting. With the default, an area of the same name on
+another page or in another file is the same area, unless the networks written on the two do not overlap. A name written
+on several separate boxes of *one* page ("Spoke network" left and right of the hub) is a caption: the areas stay
+separate (`repeated-name`). Names that say what the area is (`DMZ`, `OSPF Area 0`, a VLAN, a subnet) always mean the
+same one.
+
 **Pages that are not network diagrams** (cover, legend, rack view, floor plan): *Rules › Pages › Skip the page
 shown now*, or a pattern on page names.
 
@@ -252,7 +324,8 @@ written right next to a bubble goes to that end of the link. If your bubbles are
 **Crypto gateways.** Devices named or drawn as `SINA …`, `Kryptobox`, `Encryptor` and similar get the kind
 `crypto_gateway`. For each of their links the side is taken from a word at the link end (`rot`, `schwarz`, `red`,
 `black`), the line colour, what is at the other end, or by elimination. In the Graph view red links and devices
-are drawn red, black ones dark; a dashed ring marks gateways and devices that touch both sides. If your gateways
+are drawn red, black ones dark; a dashed ring marks gateways and devices that touch both sides. Area names such as
+`INSIDE` or `OUTSIDE` count as red or black only in files that contain a crypto gateway. If your gateways
 are not recognised, set the kind on one and make it a rule; if they have other port counts, *Rules › Crypto
 gateways*.
 
@@ -315,6 +388,7 @@ Drawings from different teams usually need two or three style files rather than 
 | ports end up on the wrong link end | labels sit near the middle of short lines | fix single ones via *belongs to* (`<line key>:a` or `:b`) |
 | addresses missing | written as pictures, or in a format the patterns do not cover | *more* on the device; new patterns: Advanced (`extractors`) |
 | everything is `unknown` | own stencils with product names | *Make it a rule* per stencil or per naming habit; ten rules usually cover a stencil set |
+| the browser cannot open the page | `review` is not running (any more), or runs on another computer | look at the terminal; the address must be the one it printed; see section 2 for another port or a tunnel |
 | "This page is out of date. Reload it." | the review server was restarted | reload the browser page |
 | a `.vsd` file is rejected | no converter found | install LibreOffice, or save the file as `.vsdx` in Visio |
 | the page is slow | several thousand shapes on one page | use the search box and *this page* in the Graph view; the conversion itself is not affected |
@@ -322,8 +396,8 @@ Drawings from different teams usually need two or three style files rather than 
 To see why a shape was read the way it was: click it. *decided by* names the rule; *Rules › Rules at work* shows
 everything that rule decided.
 
-If a drawing makes the tool fail outright, that is a bug in the tool. `python tests/fuzz.py 300 1 your.vsdx`
-damages copies of your file at random and reports any crash; `python -m pytest tests -q` runs the test suite.
+If a drawing makes the tool fail outright, that is a bug in the tool. `python3 tests/fuzz.py 300 1 your.vsdx`
+damages copies of your file at random and reports any crash; `python3 -m pytest tests -q` runs the test suite.
 
 ## 13 What the tool does not do
 
@@ -331,6 +405,8 @@ damages copies of your file at random and reports any crash; `python -m pytest t
   (a legend made of icons without words) is not understood.
 - It does not invent: an address that fits several networks, a bubble without a partner, a gateway link whose side
   nothing tells are reported for you to decide.
+- The review page keeps texts apart where there is room. Symbols that lie on top of each other in Visio also do so in
+  the page, with their names; the *force-based* layout separates them.
 - Bubbles are matched by their content alone. Reusing the same content for unrelated links on one page joins them.
 - Red / black domains follow the drawn cables; separation by VLAN on a shared switch is not modelled.
 - Free text ("will be replaced in Q3") is kept as description, not interpreted.

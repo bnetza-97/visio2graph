@@ -242,15 +242,15 @@ def write_outputs(res, cfg, outdir):
     export.write_graphml(res.graph, os.path.join(outdir, "graph.graphml"))
     export.write_neo4j(res.graph, os.path.join(outdir, "neo4j"))
     state = build_state(res, cfg)
-    with open(os.path.join(outdir, "state.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(outdir, "state.json"), "w", encoding="utf-8", errors="replace") as f:
         json.dump(state, f, ensure_ascii=False)
-    with open(os.path.join(outdir, "review.csv"), "w", encoding="utf-8", newline="") as f:
+    with open(os.path.join(outdir, "review.csv"), "w", encoding="utf-8", errors="replace", newline="") as f:
         import csv
         w = csv.writer(f)
         w.writerow(["severity", "kind", "shape", "message"])
         for r in res.graph.review:
             w.writerow([r["severity"], r["kind"], r["key"], r["message"]])
     from .review import render_report
-    with open(os.path.join(outdir, "report.html"), "w", encoding="utf-8") as f:
+    with open(os.path.join(outdir, "report.html"), "w", encoding="utf-8", errors="replace") as f:
         f.write(render_report(state))
     return state

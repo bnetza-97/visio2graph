@@ -319,15 +319,15 @@ def test_exports(res, cfg, tmp_path):
     import xml.etree.ElementTree as ET
     ET.parse(os.path.join(out, "graph.graphml"))                               # well-formed
     cy = open(os.path.join(out, "neo4j", "import.cypher"), encoding="utf-8").read()
-    assert "MERGE (n:Device {uid: row.uid})" in cy and "MERGE (a)-[e:CONNECTED_TO {uid: row.props.uid}]->(b)" in cy
-    assert "CREATE CONSTRAINT device_uid IF NOT EXISTS" in cy
+    assert "MERGE (n:`Device` {uid: row.uid})" in cy and "MERGE (a)-[e:`CONNECTED_TO` {uid: row.props.uid}]->(b)" in cy
+    assert "CREATE CONSTRAINT `device_uid` IF NOT EXISTS" in cy
     assert cy.count("(") == cy.count(")") and cy.count("[") == cy.count("]") and cy.count("{") == cy.count("}")
     assert state["stats"]["Device"] == 15 and "window.DATA" in open(os.path.join(out, "report.html"), encoding="utf-8").read()
 
 
 def test_cypher_escaping():
     assert export._cy("O'Brien \\ \n x") == "'O\\'Brien \\\\ \\n x'"
-    assert export._cy(["a", 1, True]) == "['a', 1, true]"
+    assert export._cy(["a", 1, True]) == "['a', '1', 'true']"          # a list property holds one type only
     assert export._map({"sd.weird key!": "v", "none": None}) == "{`sd_weird_key_`: 'v'}"
 
 

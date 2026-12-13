@@ -16,7 +16,7 @@
 #     area_ratio (share of page), aspect, fill, fill_name, line_color,
 #     line_color_name, line_pattern, line_weight, no_fill, no_line, arrows,
 #     layers, props, prop_keys, user_keys, structure, contains_count,
-#     contains_nodes, contains_shapes, inner_text (text of shapes lying inside), format, glue_in, control_glue, child_count, text_lines, image,
+#     contains_nodes, contains_shapes, inner_text (text of shapes lying inside), format, glue_in, control_glue, child_count, text_lines, image, arms,
 #     background.   Colour names: red orange yellow green cyan blue purple
 #     pink white grey black.   Run "visio2graph inspect FILE" to see the values.
 
@@ -31,6 +31,7 @@ grouping:
   explode_if_contains_1d: true
   explode_if_contains_masters: true
   explode_area_ratio: 0.25
+  icon_size_ratio: 0.2        # a stencil-less group smaller than this share of the page is one picture, whatever lines it is drawn with
 
 # Switch individual built-in rules / text patterns off by name instead of copying the lists.
 disable_rules: []
@@ -45,6 +46,8 @@ role_rules:
   - {name: guide, when: {kind: "^guide$"}, set: {role: ignore}}
   - {name: visio-container, when: {structure: "container|list"}, set: {role: container}}
   - {name: visio-callout, when: {structure: callout}, set: {role: label}}
+  # the coloured sheet a Visio page background ("Solid", "Verve" ...) puts behind the drawing
+  - {name: page-fill, when: {background: true, has_text: false, is_1d: false, area_ratio: {gte: 0.7}}, set: {role: ignore}}
   - {name: attribute-icon, when: {master: "\\battribute|scalable group tag|\\bsgts?\\b|multiple attributes"}, set: {role: ignore}}
   - {name: title-legend, when: {any: [{master: "title|legend|border|logo|revision"}, {layers: "title|legend|border"}]}, set: {role: ignore}}
   # a box whose first text is "Legend" / "Key": the box and all sample icons in it are decoration
@@ -54,10 +57,15 @@ role_rules:
   # counts only if the same text is circled at least twice in the file.
   - {name: page-reference, when: {master: "(on|off)[- ]?page|\\breference\\b|\\bbubble\\b"}, set: {role: ref}}
   # a small circle with a short number / letter code that occurs at least twice: a connection bubble ("see the other 7")
-  - {name: bubble, when: {geom: ellipse, is_1d: false, has_image: false, text: "^\\s*[A-Za-z0-9][A-Za-z0-9._/#+-]{0,5}\\s*$", aspect: {gte: 0.6, lte: 1.6}, rel_size: {lte: 1.0}}, set: {role: ref, needs_twin: true}}
+  - {name: bubble, when: {geom: ellipse, is_1d: false, has_image: false, text: "^\\s*[A-Za-z0-9][A-Za-z0-9._/#+-]{0,5}\\s*$", aspect: {gte: 0.6, lte: 1.6}, rel_size: {lte: 1.0},
+     not: {any: [{master: "user|person|people|admin|client|cloud|router|switch|server|firewall"}, {text: "^\\s*(user|admin|devops|rtr|vm|nva|dns|dhcp|fw|sw|srv|pc|db|lb)s?\\s*$"}]}}, set: {role: ref, needs_twin: true}}
   - {name: notes-box, when: {has_master: false, text: "^\\s*(notes?|hinweis(e)?|remarks?|ip[- ]?plan|addressing|address plan|vlans?( table| plan)?|legende?)\\s*:?\\s*\\n"}, set: {role: note}}
   - {name: bus-master, when: {master: "ethernet|token.?ring|\\bbus\\b|backbone|star"}, set: {role: bus}}
+  # "Site link" of the Active Directory stencil: an oval with two arms reaching out to the sites it joins
+  - {name: link-with-arms, when: {is_1d: false, arms: 2, has_image: false}, set: {role: edge, confidence: 0.9}}
   - {name: control-glue-hub, when: {control_glue: {gte: 2}}, set: {role: bus}}
+  # equipment stencils for rack drawings ("C9200-24P Front", "Rack Server 2U") are 1-D shapes: they snap into the rack by two ends
+  - {name: rack-equipment, when: {is_1d: true, has_master: true, child_count: {gte: 1}, master: "\\b(front|rear|back)( view)?\\b|\\b\\d+ ?ru?\\b|switch|router|server|firewall|patch ?panel|chassis|appliance", not: {master: "connector|cable|kabel|\\bline\\b|\\blink\\b|arrow"}}, set: {role: node, confidence: 0.9}}
   - {name: connector, when: {is_1d: true}, set: {role: edge}}
   # a block arrow (2-D shape) laid between two symbols is a link too; its long axis is the line
   - {name: block-arrow, when: {is_1d: false, elongated: true, has_image: false, is_group: false, master: "arrow|pfeil|\\bline\\b|\\blinie\\b|\\blink\\b|verbind", contains_count: 0}, set: {role: edge, confidence: 0.75}}
@@ -71,8 +79,12 @@ role_rules:
   - {name: enclosing-shape, when: {contains_nodes: {gte: 2}, is_1d: false, has_image: false}, set: {role: container, confidence: 0.8}}
   - {name: area-master, when: {master: "container|zone|area|region|boundary|room", contains_count: {gte: 1}}, set: {role: container}}
   - {name: text-master, when: {master: "^text|label|annotation|note", has_text: true}, set: {role: label}}
+  # nothing but an address, no outline: a note on the line or device beside it, even if a line end touches it
+  - {name: address-text, when: {has_master: false, has_image: false, is_1d: false, no_line: true, text: "^[\\d./:\\s]*\\d+\\.\\d+\\.\\d+\\.\\d+[\\d./:\\s]*$"}, set: {role: label}}
   - {name: text-only, when: {has_text: true, has_master: false, has_image: false, no_fill: true, no_line: true}, set: {role: label}}
   - {name: converted-shape, when: {format: fodg, has_text: true, is_1d: false, open_path: false}, set: {role: node, confidence: 0.6}}
+  # an empty circle / rectangle from Visio's "Basic Shapes" says nothing by itself: a device if a line ends on it, else decoration
+  - {name: basic-shape, when: {has_text: false, has_image: false, master: "^((white|black|round(ed)?|corner|single|snip|diagonal) )*(rectangle|square|circle|ellipse|oval|hexagon|octagon|pentagon|triangle|diamond|rechteck|quadrat|kreis|sechseck)([. ]\\d+)?$|to block out"}, set: {role: auto}}
   - {name: stencil-shape, when: {has_master: true}, set: {role: node}}
   - {name: picture, when: {has_image: true}, set: {role: node, confidence: 0.8}}
   - {name: hand-drawn-group, when: {is_group: true}, set: {role: node, confidence: 0.6}}
@@ -92,7 +104,13 @@ type_rules:
   - {name: controller, when: {role: node, master: "\\bapic\\b|dna center|catalyst center|vmanage|vsmart|vbond|\\bise\\b|prime infrastructure|stealthwatch|flow (collector|sensor)|defense orchestrator|controller|\\bnms\\b|udp director"}, set: {type: controller}}
   - {name: security-service, when: {role: node, master: "\\besa\\b|\\bwsa\\b|email security|secure (email|web|endpoint|workload|access|malware|network)|umbrella|\\bduo\\b|\\bamp\\b|threatgrid|tetration|anyconnect|trustsec|deep packet"}, set: {type: security_service}}
   - {name: fabric-switch, when: {role: node, master: "border node|edge node|control plane node|extended node|fabric in a box|\\baci (leaf|spine)|\\bleaf\\b|\\bspine\\b|stackwise|\\bsvl\\b|supervisor|\\bstack\\b"}, set: {type: switch}}
-  - {name: logical-area, when: {role: node, master: "fabric (site|zone)|virtual network|\\btransit\\b|remainder of the|sd[- ]access|\\bgroup\\b|globalcalifornia"}, set: {type: logical}}
+  - {name: network-policy, when: {role: node, master: "network security group|\\bnsg\\b|key vault|\\bbastion\\b"}, set: {type: security_service}}
+  - {name: cloud-routing, when: {role: node, master: "virtual network gateway|(vpn|transit|internet|nat) gateway|virtual wan"}, set: {type: router}}
+  - {name: cloud-lb, when: {role: node, master: "application gateway|front door|traffic manager|\\b[ean]lb\\b"}, set: {type: load_balancer}}
+  - {name: cloud-circuit, when: {role: node, master: "express ?route|direct ?connect|^globe\\b"}, set: {type: cloud}}
+  - {name: cloud-monitor, when: {role: node, master: "(azure|network) (monitor|watcher)|log analytics"}, set: {type: monitoring}}
+  - {name: cloud-compute, when: {role: node, master: "kubernetes|container (registr|instance)|app service"}, set: {type: server}}
+  - {name: logical-area, when: {role: node, master: "fabric (site|zone)|virtual network|\\bsubnets?\\b|route tables?|resource group|\\bsubscriptions?\\b|public ip|private (link|endpoint)|\\btransit\\b|remainder of the|sd[- ]access|\\bgroup\\b|globalcalifornia"}, set: {type: logical}}
   - {name: iot, when: {role: node, master: "camera|\\blights?\\b|thermostat|badge reader|sensor|machinery|card reader|healthcare|\\biot\\b|\\bplc\\b"}, set: {type: iot}}
   - {name: collaboration, when: {role: node, master: "telepresence|webex|video ?conf"}, set: {type: collaboration}}
   - {name: infra-service, when: {role: node, master: "\\bdhcp\\b|\\bdns\\b|active directory|\\bntp\\b|radius|tacacs"}, set: {type: server}}
@@ -101,15 +119,15 @@ type_rules:
   - {name: power, when: {role: node, master: "\\bups\\b|uninterruptible|\\bpdu\\b|power (supply|strip)"}, set: {type: power}}
   - {name: lb, when: {role: node, master: "load.?balanc|\\bf5\\b|\\badc\\b|content.?switch"}, set: {type: load_balancer}}
   - {name: ap, when: {role: node, master: "access.?point|wireless|funk|\\bwlan\\b|\\bwifi\\b|\\bwlc\\b|\\bap\\b"}, set: {type: wireless}}
-  - {name: sw, when: {role: node, master: "switch|\\bhub\\b|catalyst|nexus|bridge|br(ü|ue)cke|verteiler|fabric extender|\\bfex\\b|\\bmls\\b"}, set: {type: switch}}
+  - {name: sw, when: {role: node, master: "switch|\\bhub\\b|catalyst|nexus|bridge|br(ü|ue)cke|verteiler|\\bc9[2-6]\\d\\d|\\bws-c\\d|\\bc?(2960|3[5-8]50)(?!\\d)|\\bn[2-9]k\\b|fabric extender|\\bfex\\b|\\bmls\\b"}, set: {type: switch}}
   - {name: rtr, when: {role: node, master: "router|gateway|\\bisr\\b|\\basr\\b"}, set: {type: router}}
   - {name: nat-gw, when: {role: node, master: "\\bnat\\b"}, set: {type: router, confidence: 0.7}}
   - {name: cloud, when: {role: node, master: "cloud|wolke|internet|\\bwan\\b|\\bisp\\b|mpls|provider"}, set: {type: cloud}}
   - {name: storage, when: {role: node, master: "storage|speicher|(?<![a-z])san(?![a-z])|(?<![a-z])nas(?![a-z])|disk|tape|bandlaufwerk"}, set: {type: storage}}
-  - {name: srv, when: {role: node, master: "server|mainframe|\\bhost\\b|\\bvm\\b|virtual.?machine|database|rack|cluster"}, set: {type: server}}
+  - {name: srv, when: {role: node, master: "server|mainframe|domain contr|\\bhost\\b|\\bvm\\b|virtual.?machine|database|rack|cluster"}, set: {type: server}}
   - {name: vpn, when: {role: node, master: "vpn|concentrator"}, set: {type: vpn}}
   - {name: phone, when: {role: node, master: "phone|telefon|voip|pbx|tk-anlage"}, set: {type: phone}}
-  - {name: printer, when: {role: node, master: "print|drucker|plotter|scanner|fax"}, set: {type: printer}}
+  - {name: printer, when: {role: node, master: "print|drucker|plotter|scanner|fax|copier|multi-?function"}, set: {type: printer}}
   - {name: client, when: {role: node, master: "\\bpc\\b|workstation|laptop|notebook|desktop|rechner|arbeitsplatz|terminal|tablet|smart ?(phone|device)|mobile|user|client|monitor|computer|i?mac\\b|macintosh|administrator|\\bperson\\b|people"}, set: {type: client}}
   - {name: modem, when: {role: node, master: "modem|\\bdsl\\b|\\bcsu\\b|satellite|antenna"}, set: {type: modem}}
   # Visio's own network stencils carry ShapeType / SubShapeType in their Shape Data
@@ -122,15 +140,23 @@ type_rules:
   - {name: sd-print, when: {role: node, props: {"shape.?type": "print|fax|scanner"}}, set: {type: printer, confidence: 0.85}}
   - {name: sd-client, when: {role: node, props: {"shape.?type": "computer|laptop|pc|macintosh|terminal|tablet"}}, set: {type: client, confidence: 0.85}}
   # fall back on naming conventions found in the text (lower confidence)
-  - {name: fw-name, when: {role: node, text: "(^|[^a-z])(fw|asa|pa|fgt)[-_ ]?[a-z0-9]"}, set: {type: firewall, confidence: 0.6}}
-  - {name: sw-name, when: {role: node, text: "(^|[^a-z])(sw|switch|dsw|asw|csw)[-_ ]?[a-z0-9]"}, set: {type: switch, confidence: 0.6}}
-  - {name: rtr-name, when: {role: node, text: "(^|[^a-z])(rtr|rt|router|gw)[-_ ]?[a-z0-9]"}, set: {type: router, confidence: 0.6}}
-  - {name: srv-name, when: {role: node, text: "(^|[^a-z])(srv|server|esx|db|web|app)[-_ ]?[a-z0-9]"}, set: {type: server, confidence: 0.6}}
-  - {name: storage-name, when: {role: node, text: "(^|[^a-z])(nas|san|stor|filer|netapp)[-_ ]?[a-z0-9]"}, set: {type: storage, confidence: 0.6}}
+  # An abbreviation counts as a word of its own ("FW1", "HQ-FW", "sw-core") or with a short tail that ends in a number
+  # ("swcore01"); "Paris", "Sweden" and "Application" merely start like one. Full words are looked for in the first line only.
+  - {name: net-name, when: {role: node, text: "^[^\\n]*(subnets?\\b|\\bsnet-|\\bv-?nets?(?![a-z])|\\bvirtual networks?\\b(?! (gateway|manager))|\\broute tables?\\b|\\bnetwork security group)"}, set: {type: logical, confidence: 0.6}}
+  - {name: fw-name, when: {role: node, text: "(^|[^a-z])((fw|asa|fgt)(?![a-z])|pa[-_ ]?\\d|(fw|asa|fgt)[a-z]{1,8}[-_]?\\d)|^[^\\n]*firewall"}, set: {type: firewall, confidence: 0.6}}
+  - {name: lb-name, when: {role: node, text: "^[^\\n]*(load.?balancer|application gateway|front door|traffic manager)"}, set: {type: load_balancer, confidence: 0.6}}
+  - {name: security-name, when: {role: node, text: "^[^\\n]*\\b(bastion|key vault|waf)\\b"}, set: {type: security_service, confidence: 0.6}}
+  - {name: sw-name, when: {role: node, text: "(^|[^a-z])((sw|dsw|asw|csw)(?![a-z])|(sw|dsw|asw|csw)[a-z]{1,8}[-_]?\\d|switch(es)?(?![a-z]))"}, set: {type: switch, confidence: 0.6}}
+  # "gw 10.1.1.1" in a caption is the device's default gateway, not its name
+  - {name: rtr-name, when: {role: node, text: "(^|[^a-z])((rtr|rt|gw)(?![a-z]|\\s*[:=]?\\s*\\.?\\d+\\.|\\s*[:=]?\\s*\\.\\d)|(rtr|gw)[a-z]{1,8}[-_]?\\d|routers?(?![a-z]))|^[^\\n]*(\\bgateway\\b(?!\\s*[:=]|\\s*\\d+\\.)|virtual wan\\b|\\bvirtual hub\\b)"}, set: {type: router, confidence: 0.6}}
+  - {name: monitoring-name, when: {role: node, text: "^[^\\n]*\\b(azure monitor|log analytics|syslog|siem|nagios|zabbix|prometheus|grafana)\\b"}, set: {type: monitoring, confidence: 0.6}}
+  - {name: vpn-name, when: {role: node, text: "^[^\\n]*\\bvpn\\b"}, set: {type: vpn, confidence: 0.6}}
+  - {name: srv-name, when: {role: node, text: "(^|[^a-z])((srv|esxi?|db|web|app|vm)(?![a-z]|\\.[a-z])|(srv|esx|db|web|app|vm)[a-z]{1,8}[-_]?\\d|(app|web|db)?servers?(?![a-z]))|^[^\\n]*\\b(vms|virtual machines?|databases?|kubernetes|aks cluster|container registry|dns|dhcp)\\b"}, set: {type: server, confidence: 0.6}}
+  - {name: storage-name, when: {role: node, text: "(^|[^a-z])((nas|filer|netapp)(?![a-z])|san(?![a-z]| [a-z]|-(jose|diego|francisco|antonio|juan))|stor(age)?[-_ ]?\\d|storage(?![a-z]))"}, set: {type: storage, confidence: 0.6}}
   - {name: ap-name, when: {role: node, text: "(^|[^a-z])(ap|wap|wlc)[-_ ]?\\d"}, set: {type: wireless, confidence: 0.6}}
-  - {name: printer-name, when: {role: node, text: "(^|[^a-z])(prn|printer|drucker|mfp)[-_ ]?[a-z0-9]"}, set: {type: printer, confidence: 0.6}}
-  - {name: client-name, when: {role: node, text: "(^|[^a-z])(pc|ws|nb|wks|laptop|client)[-_ ]?\\d"}, set: {type: client, confidence: 0.6}}
-  - {name: internet-name, when: {role: node, text: "^(internet|wan|isp|mpls)\\b"}, set: {type: cloud, confidence: 0.6}}
+  - {name: printer-name, when: {role: node, text: "(^|[^a-z])((prn|mfp)(?![a-z])|(printer|drucker)s?(?![a-z]))"}, set: {type: printer, confidence: 0.6}}
+  - {name: client-name, when: {role: node, text: "(^|[^a-z])(pc|ws|nb|wks|laptop|client)[-_ ]?\\d|^(clients?|users?|laptops?|workstations?|browser)\\b"}, set: {type: client, confidence: 0.6}}
+  - {name: internet-name, when: {role: node, text: "^(internet|wan|isp|mpls)\\b|^[^\\n]*\\bexpress ?route\\b"}, set: {type: cloud, confidence: 0.6}}
   - {name: junction, when: {role: bus, is_1d: true, master: "^$|connector|line"}, set: {type: junction}}
   - {name: segment, when: {role: bus}, set: {type: segment}}
   - {name: security-zone, when: {role: container, text: "^\\s*(inside|outside|dmz\\d*|trust(ed)?|untrust(ed)?|internet|guest|perimeter)\\b"}, set: {type: security_zone}}
@@ -196,9 +222,13 @@ labels:
   second_port_penalty: 0.2    # a link end that already has a port name is a less likely home for another
   center_distance_weight: 0.1 # tie-breaker when a wide text box touches several devices
   second_name_penalty: 0.15   # a device that already got a caption is a less likely home for another one
+  badge_penalty: 0.3          # a marker much smaller than the other symbols is a less likely home for a caption
   match_captions: true        # pair captions and devices jointly (one caption per device) before the greedy pass
   learn_direction: true       # work out per page whether captions sit below/above/beside their device
   learn_direction_min: 5      # ...from at least this many unambiguous captions
+  area_titles: true           # a text sitting on the upper edge of an area box, or just above it, is the title of the box
+  page_titles: true           # one large text above the whole drawing is the title of the page, not a device name
+  host_on_bus_penalty: 0.3    # a shared segment has no host address: name + address rather describe the device beside it
   container_base: 0.35        # score of "text lying inside an area box"
   weights: {node: 1.0, edge: 0.9, edge_end: 0.95, bus: 0.9}
   # starting preference for where a caption sits relative to its device; learn_direction adjusts it per page
@@ -276,7 +306,7 @@ extractors:
   - {name: nameif, kind: nameif, property: nameifs, type: lower, keep_in_name: true, pattern: "^\\s*(inside|outside|dmz\\d*|trust|untrust|external|internal)\\s*(?:\\(?(?:sec(?:urity)?[- ]?level\\s*)?\\d{1,3}\\)?)?\\s*$"}
   # ---- switching / cabling
   - {name: mode, kind: mode, property: modes, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(trunk|access|native|tagged|untagged)(?![\\w-])"}
-  - {name: speed, kind: speed, property: speed_mbps, type: speed, pattern: "(?<![\\w.])((?:\\d+\\s?x\\s?)?\\d+(?:\\.\\d+)?\\s?(?:[gmk]b(?:ps|it/s|e)?|[gmk]bit|gige|[gm]|ge))(?![\\w/])"}
+  - {name: speed, kind: speed, property: speed_mbps, type: speed, pattern: "(?<![\\w.])(?!(?<=\\w-)\\d+[gm]-\\w)((?:\\d+\\s?x\\s?)?\\d+(?:\\.\\d+)?\\s?(?:[gmk]b(?:ps|it/s|e)?|[gmk]bit|gige|[gm]|ge))(?![\\w/])"}
   - {name: medium, kind: medium, property: media, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(fib(?:er|re)|lwl|copper|kupfer|smf|mmf|om[1-5]|os[12]|dac|twinax|cat\\.?\\s?[5-8][ae]?|utp|dwdm|microwave|lte|5g|dsl|wi-?fi|wireless)(?![\\w-])"}
   # ---- hardware
   - {name: vendor, kind: vendor, property: vendors, type: lower, pattern: "(?<![\\w-])(cisco|juniper|arista|fortinet|palo\\s?alto|check\\s?point|hpe|aruba|dell|huawei|mikrotik|ubiquiti|f5|vmware|extreme|brocade|meraki|sophos|netgear|zyxel|synology|qnap|lenovo|supermicro)(?![\\w-])"}
@@ -338,6 +368,7 @@ interfaces:
     BE: [bundle-ether, be]
 
 naming:
+  join_wrapped_lines: true    # "Azure Private / Link" written over two lines is one name
   hostname_pattern: "^[A-Za-z][A-Za-z0-9_.-]{1,62}$"
   # a line consisting of one of these words plus an address ("inside 10.0.0.1", "Mgmt .5") gives the
   # address that role; the word is not taken for a host name
@@ -437,6 +468,7 @@ link_data: []
 references:
   case_sensitive: true        # "a" and "A" are different bubbles
   content: "^[A-Za-z0-9][A-Za-z0-9._/#+-]{0,5}$"     # what may stand inside a bubble
+  detect_steps: true          # circled 1, 2, 3 ... set alongside the arrows number the steps of an explanation; they are no bubbles
   absorb_text: true           # an empty circle with a little text box laid over it is a bubble too
   adjacent_reach_rel: 1.0     # a bubble without a line belongs to the device within this many bubble sizes
   # where bubbles are matched:

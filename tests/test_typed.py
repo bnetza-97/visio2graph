@@ -328,7 +328,7 @@ def test_routing_areas_as_loopbacks_costs_ipv6(pr):
     assert (v6["version"], v6["prefixlen"]) == (6, 64)
     cy = "\n".join(export.cypher_statements(g))
     assert "`asn`: 65001" in cy and "`cost`: 10" in cy and "`address_int`: 167775233" in cy and "`private`: true" in cy
-    assert "MERGE (a)-[e:FLOW {uid: row.props.uid}]->(b)" in cy
+    assert "MERGE (a)-[e:`FLOW` {uid: row.props.uid}]->(b)" in cy
 
 
 # =============================================================== bubbles, sloppy lines, context rules

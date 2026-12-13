@@ -137,7 +137,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     def common(sp, out=True):
-        sp.add_argument("inputs", nargs="+", help="Visio files or folders (.vsdx .vsdm .vdx .vsd)")
+        sp.add_argument("inputs", nargs="+", help="Visio files or folders (.vsdx .vsdm .vstx .vdx .vsd)")
         sp.add_argument("-c", "--config", action="append", help="rule config (YAML/JSON); may be repeated, later wins")
         if out:
             sp.add_argument("-o", "--out", default="v2g_out", help="output folder (default: v2g_out)")

@@ -19,7 +19,7 @@ from visio2graph import export                                  # noqa: E402
 
 CASE = os.path.join(ROOT, "examples", "cases", "mixed_enterprise.yaml")
 METRICS = os.path.join(ROOT, "examples", "data", "lab_link_metrics.csv")
-CHROME = next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser") if os.path.exists(p)), None)
+from browser import CHROME                              # noqa: E402
 
 
 @pytest.fixture(scope="module")

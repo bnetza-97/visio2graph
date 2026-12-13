@@ -235,6 +235,11 @@ def _addr(ex, line, color, **kw):
     return a
 
 
+def _plain_v4(val):
+    """'10.01.02.0/24' -> '10.1.2.0/24': padded octets are common in drawings, but no valid notation."""
+    return re.sub(r"(?<!\d)0+(?=\d)", "", val) if re.match(r"\d+(\.\d+){3}(?![\d.:])", val) else val
+
+
 def _norm(ex, kind, val, cfg, line, color):
     """Normalise one match into ex; returns a list of 'things' found on the line, or False if rejected."""
     val = val.strip()
@@ -246,7 +251,7 @@ def _norm(ex, kind, val, cfg, line, color):
         if m:
             val = f"{m.group(1)}/{m.group(2)}"
         try:
-            iface = ipaddress.ip_interface(val)
+            iface = ipaddress.ip_interface(_plain_v4(val))
         except ValueError:
             return False
         net = iface.network
@@ -262,7 +267,7 @@ def _norm(ex, kind, val, cfg, line, color):
         return [("net", str(net))]
     if kind in ("ip", "ip6", "vip", "gateway"):
         try:
-            iface = ipaddress.ip_interface(val)
+            iface = ipaddress.ip_interface(_plain_v4(val))
         except ValueError:
             return False
         if kind == "ip6" and iface.version != 6:
@@ -315,14 +320,33 @@ def _balance(t):
     return t
 
 
+_WORDS = re.compile(r"[(&/-]?[^\W\d_](?:[^\W\d_]|['’.&/()-])*(?: +(?:[&/-]|[(&/-]?[^\W\d_](?:[^\W\d_]|['’.&/()-])*))*")
+
+
+def unwrap(lines):
+    """One phrase written over several lines ("Azure Private \\nLink", "Load\\nbalancer") is one phrase again. Returns
+    [(index of the first line, text)]. A break counts as a wrap only between lines of plain words, and only if the
+    writer left a blank before it or the next line is a single word in lower case; "core-sw1 / Building 4" stays two lines."""
+    out = []
+    for i, ln in enumerate(lines):
+        t = ln.strip()
+        if out and t and _WORDS.fullmatch(t):
+            first, prev, blank = out[-1]
+            if _WORDS.fullmatch(prev) and len(prev) + len(t) < 60 and (blank or (t.islower() and t.isalpha() and len(t) > 2)):
+                out[-1] = (first, f"{prev} {t}", ln[-1:] in (" ", "\u00a0"))
+                continue
+        out.append((i, t, ln[-1:] in (" ", "\u00a0")))
+    return [(i, t) for i, t, _ in out]
+
+
 def extract(text, cfg, colors=None):
     ex = Extracted()
     strip = cfg["naming"].get("strip", " ")
     off = set(cfg.get("disable_extractors") or [])
     kept_only = set()
     role_words = cfg["naming"].get("address_labels")
-    for li, raw_line in enumerate((text or "").split("\n")):
-        line = raw_line.strip()
+    lines = (text or "").split("\n")
+    for li, line in (unwrap(lines) if cfg["naming"].get("join_wrapped_lines", True) else enumerate(x.strip() for x in lines)):
         if not line:
             continue
         color = colors[li] if colors and li < len(colors) else None

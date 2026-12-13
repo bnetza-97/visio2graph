@@ -23,6 +23,7 @@ class Unit:
         self.s, self.page, self.doc = shape, page, doc
         self.key = f"{doc.name}#{page.index}#{shape.sid}"
         self.sids = [m.sid for m in members]
+        self.members = members
         texts = []
         for m in members:
             if m.text and m.text not in texts:
@@ -46,6 +47,7 @@ class Unit:
         self.fill = shape.fill or next((m.fill for m in members if m.fill), "")
         self.layers = sorted({l for m in members for l in m.layers})
         self.bbox = shape.bbox
+        self.arms = self._arms(members)
         self.role = self.type = self.rule = self.type_rule = ""
         self.conf = self.type_conf = 1.0
         self.feat = {}
@@ -61,6 +63,21 @@ class Unit:
         self.derived = {}       # ip -> network it was completed from
         self.review = []
         self.source = "rule"
+
+    def _arms(self, members):
+        """Lines that start in the body of a 2-D shape and reach well out of it: [(root, tip)]. Visio's "Site link" is an
+        oval with two such arms, i.e. a link with a label in the middle."""
+        s = members[0]
+        if s.is_1d or not s.master or len(members) > 12:
+            return []
+        b, out = s.bbox, []
+        size = max(b[2] - b[0], b[3] - b[1])
+        for m in members[1:]:
+            if m.is_1d and m.begin and m.end:
+                da, db = pt_bbox(m.begin, b), pt_bbox(m.end, b)
+                if min(da, db) <= 0.1 * size and max(da, db) >= 0.25 * size:
+                    out.append((m.begin, m.end) if da <= db else (m.end, m.begin))
+        return out
 
     # geometry helpers
     @property
@@ -81,10 +98,17 @@ class Unit:
 
     @property
     def linear(self):
+        if self.role == "node":                 # rack equipment is 1-D in Visio, but a device all the same
+            return False
+        if self.role == "edge" and len(self.arms) == 2:
+            return True
         return self.s.is_1d or self.s.open_path or (self.role == "edge" and bool(self.s.axis))
 
     @property
     def path(self):
+        if self.role == "edge" and len(self.arms) == 2:
+            (ra, ta), (rb, tb) = self.arms
+            return [ta, ra, rb, tb]
         return self.s.path or ([self.s.begin, self.s.end] if self.s.begin else []) or \
             (list(self.s.axis) if self.role == "edge" else [])
 
@@ -248,14 +272,23 @@ def _descendants(page, s):
 def select_units(doc, page, cfg, overrides):
     g = cfg["grouping"]
     page_area = max(page.width * page.height, 1e-6)
+    icon_dim = g.get("icon_size_ratio", 0.2) * max(page.width, page.height)
     units = []
+
+    def is_icon(s, desc):
+        """A symbol drawn from loose lines and areas (converted .vsd files, pasted vector graphics): small, no stencil
+        inside, at most one text. The little lines in it are strokes of the picture, not connectors."""
+        if any(d.master or d.begin_arrow or d.end_arrow for d in desc) or max(s.width, s.height) > icon_dim:
+            return False
+        return len(desc) >= 4 and sum(1 for d in desc if d.text) + bool(s.text) <= 1 \
+            and not any(c.from_sid in ids or c.to_sid in ids for ids in [{d.sid for d in desc if d.is_1d}] for c in page.connects)
 
     def collect(sid):
         s = page.shapes[sid]
         desc = _descendants(page, s)
         ov = overrides.get(f"{doc.name}#{page.index}#{sid}", {})
         explode = False
-        if s.children and not s.master:
+        if s.children and not s.master and not is_icon(s, desc):
             explode = (g.get("explode_if_contains_1d") and any(d.is_1d for d in desc)) \
                 or (g.get("explode_if_contains_masters") and any(d.master for d in desc)) \
                 or (s.width * s.height / page_area > g.get("explode_area_ratio", 1))
@@ -328,7 +361,7 @@ def compute_features(units, page):
             "text_color": u.text_color, "text_color_name": color_name(u.text_color), "text_size": s.text_size,
             "geom": u.geom, "text_len": len(u.text), "rel_size": ((u.w + u.h) / 2) / sym,
             "hidden": bool(s.hidden) or any(l in (page.hidden_layers or []) for l in u.layers) and all(l in page.hidden_layers for l in u.layers),
-            "elongated": bool(s.axis), "callout_target": bool(s.rel_target),
+            "arms": len(u.arms), "elongated": bool(s.axis), "callout_target": bool(s.rel_target),
         }
     return sid2unit
 
@@ -411,6 +444,10 @@ def assign_roles(units, cfg, overrides, twins=None):
                 u.conf = rule["set"].get("confidence", 1.0)
             else:
                 u.role, u.rule = cfg["default_role"], "default"
+        if u.role == "node" and u.s.is_1d and len(u.sids) > 1:          # its extent is that of its parts, not the line through it
+            bs = [b for b in (m.bbox for m in u.members[1:] if not m.is_1d) if b[2] > b[0] or b[3] > b[1]]
+            if bs:
+                u.bbox = (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs))
         if u.role in ("edge",) and len(u.path) < 2:
             u.role, u.rule = "ignore", u.rule + " (no geometry)"
         if u.role == "ref" and rule and rule["set"].get("needs_twin") and (twins or {}).get(ref_key(u.text, cfg), 0) < 2:
@@ -427,6 +464,38 @@ def assign_roles(units, cfg, overrides, twins=None):
                     u.role, u.rule = "ignore", f"inside '{b.rule}'"
                     u.feat["role"] = u.role
                     break
+
+
+def drop_step_numbers(units, cfg, overrides):
+    """Circled 1, 2, 3 ... set alongside the arrows explain a sequence ("step 3: ..."). They are no connection bubbles:
+    the 3 on the next page is another step, not the other end of a link. Where the position does not tell, the page is
+    read as drawn with bubbles and the doubt is reported."""
+    if not (cfg.get("references") or {}).get("detect_steps", True):
+        return
+    nums = {}
+    for u in units:
+        t = u.text.strip()
+        if u.role != "edge" and u.key not in overrides and re.fullmatch(r"[1-9]\d?", t) and u.area > 0 and 0.6 <= u.w / max(u.h, 1e-9) <= 1.6 \
+                and (u.role == "ref" or u.geom == "ellipse" or re.search(r"number|circle|step", u.s.master or "", re.I)):
+            nums.setdefault(int(t), []).append(u)
+    if len(nums) < 3 or set(nums) != set(range(1, len(nums) + 1)):
+        return
+    marks = [m for v in nums.values() for m in v]
+    lines = [u for u in units if u.role == "edge" and len(u.path) >= 2]
+
+    def alongside(m):                   # next to the body of a line; a line that ENDS at the circle is a bubble's stub
+        size = max(m.w, m.h)
+        return any(d <= 1.2 * size and 0.08 < t < 0.92 for d, t in (pt_polyline(m.c, e.path) for e in lines))
+    if sum(map(alongside, marks)) < (0.6 if len(marks) == len(nums) else 0.75) * len(marks):
+        # drawn links have two ends: a number that occurs once or three times speaks for steps
+        if any(m.role == "ref" for m in marks) and any(len(v) != 2 for v in nums.values()):
+            next(m for m in marks if m.role == "ref").flag(
+                "maybe-step-numbers", f"the circles 1 to {len(nums)} on this page were read as the ends of undrawn links; if they number the "
+                "steps of an explanation, switch off the rule 'bubble' or set these shapes to 'ignore'")
+        return
+    for m in marks:
+        m.role, m.rule = "ignore", "step number"
+        m.feat["role"] = m.role
 
 
 def median_node_size(units):
@@ -499,6 +568,27 @@ def build_edges(units, cfg, overrides, sid2unit, node_dim):
     lgrid = Grid(cell)
     for v in linear:
         lgrid.add_path(v, v.path)
+    # ---- both ends on the same device: the one that merely lies near it belongs to what else it touches
+    for u in [x for x in linear if x.role == "edge"]:
+        ia, ib = u.ends["a"], u.ends["b"]
+        v = ia["unit"]
+        hows = {ia["how"], ib["how"]}
+        if v is None or v is not ib["unit"] or "snap" not in hows or not hows <= {"snap", "glue"}:
+            continue
+        da, db = pt_bbox(ia["pt"], v.bbox), pt_bbox(ib["pt"], v.bbox)
+        if hows == {"snap"} and da == db == 0 and v.role != "ref":
+            if all(inside(p, v.bbox) for p in u.path):
+                u.role, u.rule = "ignore", "stroke inside a symbol"
+            continue
+        far, d = (ia, da) if ib["how"] == "glue" or da > db and ia["how"] != "glue" else (ib, db)
+        other, _ = snap_node(far["pt"], v)
+        if other is not None:
+            far.update(unit=other, conf=ec.get("snap_confidence", 0.75))
+        elif len(hows) == 2 or ec.get("snap_to_edges", True) and any(
+                w is not u and w.role != "ignore" and pt_polyline(far["pt"], w.path)[0] < d
+                for w in lgrid.near((far["pt"][0], far["pt"][1], far["pt"][0], far["pt"][1]), tol)):
+            far.update(unit=None, conf=0.0, how="dangling")             # the search for lines below picks it up
+    linear = [u for u in linear if u.role != "ignore"]
     conts = sorted((u for u in units if u.role == "container"), key=lambda u: u.area)
     promote = []
     for u in [x for x in linear if x.role == "edge"]:
@@ -510,7 +600,7 @@ def build_edges(units, cfg, overrides, sid2unit, node_dim):
             line, dl, interior = None, tol, False
             if ec.get("snap_to_edges", True):
                 for v in sorted(lgrid.near((pt[0], pt[1], pt[0], pt[1]), tol), key=lambda v: v.s.z):
-                    if v is u:
+                    if v is u or v.role == "ignore":
                         continue
                     d, t = pt_polyline(pt, v.path)
                     mid = 0.03 < t < 0.97           # on the body of the other line, not just touching its tip
@@ -573,6 +663,12 @@ def build_edges(units, cfg, overrides, sid2unit, node_dim):
                 if t.key not in seen and t.role in ATTACHABLE:
                     seen.add(t.key)
                     u.hub.append((t, 1.0, "glue"))
+            for pt in [p for m in u.members if not u.linear for p in m.tips]:       # arms that touch a device without glue
+                v, d = snap_node(pt, u)
+                if v is not None and v.key not in seen and v.role in ATTACHABLE:
+                    seen.add(v.key)
+                    base = ec.get("snap_confidence", 0.75)
+                    u.hub.append((v, round(base + (0.95 - base) * (1 - d / tol) if tol else base, 2), "arm"))
             for info in u.ends.values():
                 t = info["unit"]
                 if t is not None and t.key not in seen:
@@ -814,9 +910,58 @@ def attach_labels(units, cfg, overrides, sid2unit, node_h):
         vals = [v for v in vals if v is not None]
         return max(vals) if vals else 0.0
 
+    def titled_area(lab):
+        """The area box whose title this text is: it sits astride the upper edge of the box or right above it (a text
+        naming a network with its address also: along the lower edge), names something, and is neither the caption of
+        a symbol next to it nor written along a line."""
+        if not lc.get("area_titles", True) or not lab.ex.kinds & {"hostname", "text"} \
+                or lab.ex.kinds & {"interface", "partial", "nameif", "service", "speed"}:
+            return None
+        line_h = lab.h / max(1, len(lab.text.split("\n")))
+        rule, _ = first_match(cfg["type_rules"], {"role": "node", "text": " ".join(lab.text.split()), "master": "", "props": {}},
+                              cfg.get("disable_rules") or ())
+        means = rule["set"].get("type") if rule else None
+        network = "cidr" in lab.ex.kinds and means == "logical"
+        if "ip" in lab.ex.kinds and not network:
+            return None
+        best = None
+        for c in conts:
+            b = c.bbox
+            if c is lab or c.ex.residual or lab.bbox[0] < b[0] - 0.1 * lab.w or lab.bbox[2] > b[2] + 0.1 * lab.w:
+                continue
+            gap = abs(lab.bbox[1] - b[3]) if lab.c[1] >= b[3] - 0.25 * lab.h else None
+            if gap is not None and lab.bbox[1] - b[3] > 0.6 * line_h:
+                gap = None
+            if gap is None and network and inside(lab.c, b):
+                gap = min(abs(lab.bbox[1] - b[1]), abs(b[3] - lab.bbox[3]))
+                if gap > 0.6 * line_h:
+                    gap = None
+            if gap is not None and (best is None or gap < best[0]):
+                best = (gap, c)
+        if best is None:
+            return None
+        b = best[1].bbox
+        for n in ngrid.near(lab.bbox, max_d):
+            dx, dy = bbox_gap(lab.bbox, n.bbox)
+            if named.get(n.key) or max(dx, dy) > max_d:
+                continue
+            if n.type == means != "logical" and means:                      # "Load balancer" beside a load balancer
+                return None
+            if max(n.w, n.h) < 0.75 * node_h or inside(n.c, b) and n.bbox[3] <= b[3]:
+                continue                                                   # a badge, or a symbol well inside the box
+            if n.c[1] > lab.c[1] and n.bbox[0] <= lab.c[0] <= n.bbox[2] or dy == 0 and dx <= 0.5 * max_d:
+                return None                                                # caption below / beside a symbol outside
+        if any(rect_polyline(lab.bbox, e.path) < 0.2 * line_h for e in lgrid.near(lab.bbox, line_h)):
+            return None
+        return best[1]
+
     def candidates(lab):
         """Raw candidates: dicts with kind, t(arget), end, d(istance), dirn, namelike, extra."""
         out = []
+        area = titled_area(lab)
+        if area is not None:
+            return [{"kind": "container", "t": area, "end": None, "d": 0.0, "dirn": None, "namelike": False, "extra": 0.0,
+                     "title": True}]
         lb, lcn = lab.bbox, lab.c
         namelike = bool(lab.ex.kinds & {"hostname", "text"}) and not lab.ex.kinds & {"nameif", "interface", "service"}
         # text that only names ports / host octets always describes ONE END of a link
@@ -902,20 +1047,29 @@ def attach_labels(units, cfg, overrides, sid2unit, node_h):
                 continue
         cand[lab.key] = candidates(lab)
 
+    def host_on_bus(lab, t):
+        return lc.get("host_on_bus_penalty", 0.3) if t.role == "bus" and "ip" in lab.ex.kinds and "cidr" not in lab.ex.kinds \
+            and lab.ex.kinds & {"hostname", "text"} else 0.0
+
     def score(lab, c, plain=False):
         if c["kind"] == "container":
-            return lc.get("container_base", 0.35) + aff(lab, "container")
+            return 1.0 if c.get("title") else lc.get("container_base", 0.35) + aff(lab, "container")
         prox = max(0.05, 1 - c["d"] / max_d)
         if c["kind"] == "node":
             bonus = 0.0
-            if c["namelike"] and not plain:
+            if c["namelike"] and max(c["t"].w, c["t"].h) < 0.4 * node_h:
+                bonus = -lc.get("badge_penalty", 0.3)       # a tiny marker beside the real symbols is rarely what a caption names
+            elif c["namelike"] and not plain:
                 if not named.get(c["t"].key, True):
                     bonus = lc.get("unnamed_node_bonus", 0)
                 elif c["t"].key in captioned:
                     bonus = -lc.get("second_name_penalty", 0)
-            return W.get("node", 1.0) * prox * DIR.get(c["dirn"], 1.0) + aff(lab, "node") + bonus \
+            bonus -= host_on_bus(lab, c["t"])
+            # a site, virtual network or cloud drawn as a symbol owns networks, as an area box does; a device does not
+            owns = c["t"].type in ("logical", "cloud") and "cidr" in lab.ex.kinds and not lab.ex.kinds & {"hostname", "text", "addr_block"}
+            return W.get("node", 1.0) * prox * DIR.get(c["dirn"], 1.0) + aff(lab, "container" if owns else "node") + bonus \
                 - lc.get("center_distance_weight", 0.1) * min(1.0, c["cd"] / max_d)
-        pen = 0.0
+        pen = host_on_bus(lab, c["t"])
         if c["kind"] == "edge_end":        # one port name / one address per link end, if there is a choice
             have = c["t"].ends[c["end"]]["ex"]
             if ("interface" in lab.ex.kinds and have.get("interfaces")) or \
@@ -1047,6 +1201,10 @@ def attach_labels(units, cfg, overrides, sid2unit, node_h):
     return learned
 
 
+def _depth(p, b):
+    return min(p[0] - b[0], b[2] - p[0], p[1] - b[1], b[3] - p[1])
+
+
 def assign_zones(units):
     conts = sorted((u for u in units if u.role == "container"), key=lambda u: u.area)
     for u in units:
@@ -1055,10 +1213,20 @@ def assign_zones(units):
         p = u.c
         if u.role == "edge":
             continue
-        for c in conts:
-            if c is not u and c.area > u.area and inside(p, c.bbox):
-                u.zone = c
-                break
+        best = None
+        for c in conts:                     # smallest first: the innermost area counts
+            if c is u or c.area <= u.area or not inside(p, c.bbox):
+                continue
+            if best is None:
+                best = c
+                continue
+            # two areas that merely overlap (clouds next to each other): the one the symbol is further inside of
+            x, y = best.bbox, c.bbox
+            common = max(0.0, min(x[2], y[2]) - max(x[0], y[0])) * max(0.0, min(x[3], y[3]) - max(x[1], y[1]))
+            if common < 0.8 * best.area and _depth(p, y) > _depth(p, x):
+                best = c
+        if best is not None:
+            u.zone = best
 
 
 def _first_end(u):
@@ -1146,6 +1314,23 @@ def auto_type(v):
             return t
 
 
+def find_title(units, page, cfg):
+    """A loose text in much larger letters than the rest, above everything that is drawn, is the heading of the page and
+    not the name of the topmost device."""
+    if not cfg["labels"].get("page_titles", True):
+        return
+    sizes = sorted(u.s.text_size for u in units if u.text and u.s.text_size and u.role != "ignore")
+    tops = [u.bbox[3] for u in units if u.role in ("node", "auto", "container", "bus", "edge")]
+    if len(sizes) < 4 or not tops:
+        return
+    heads = [u for u in units if u.role == "label" and u.s.text_size >= 1.5 * sizes[len(sizes) // 2]
+             and u.bbox[1] >= max(tops) - 0.02 and not u.s.rel_target and not re.search(r"\d+\.\d+\.\d+", u.text)]
+    if len(heads) == 1:
+        page.title = " ".join(heads[0].text.split())
+        heads[0].role, heads[0].rule = "ignore", "page title"
+        heads[0].feat["role"] = "ignore"
+
+
 def interpret_page(doc, page, cfg, overrides):
     """Everything that needs only this page. Returns (units, context)."""
     if not hasattr(doc, "_twins"):          # circled labels that occur at least twice in the file
@@ -1154,6 +1339,8 @@ def interpret_page(doc, page, cfg, overrides):
     absorb_circle_texts(units, cfg)
     sid2unit = compute_features(units, page)
     assign_roles(units, cfg, overrides, doc._twins)
+    drop_step_numbers(units, cfg, overrides)
+    find_title(units, page, cfg)
     node_dim, node_h = median_node_size(units)
     build_edges(units, cfg, overrides, sid2unit, node_dim)
     assign_types(units, cfg, overrides)

@@ -67,7 +67,7 @@ are canonical, addresses carry an integer form for range queries, flags are bool
 
     MATCH (i:IPAddress) WHERE i.address_int >= 167837696 AND i.address_int <= 167903231 RETURN i.address   // 10.1.0.0/16
     MATCH (a)-[l:CONNECTED_TO]->(b) WHERE l.speed_mbps < 1000 OR 20 IN l.vlans RETURN a.name, b.name
-    MATCH (d:Device)-[:HAS_INTERFACE]->(p)-[:HAS_IP]->(i) WHERE i.vlan = 20 AND NOT i.virtual RETURN d.name, p.name, i.address
+    MATCH (d:Device)-[:HAS_INTERFACE]->(p)-[:HAS_IP]->(i) WHERE i.vlan = 20 AND i.virtual IS NULL RETURN d.name, p.name, i.address
 
 `Key: value` lines and Visio Shape Data go through `field_keys` (config) into typed fields: `Model`, `S/N`,
 `IOS`, `Mgmt`, `Lo0`, `Router-ID`, `ASN`, `VRF`, `MAC`, `Rack`, `Location`, `Role` ... - add your own keys there.
@@ -337,15 +337,19 @@ one of several parallel links, every other column becomes a typed property.
 
 ## How it is tested
 
-    python -m pytest tests -q            # 258 tests, self-contained (2 need Chrome + Playwright, else skipped)
+    python -m pytest tests -q            # self-contained; what needs a download, Chrome + Playwright or Neo4j is skipped
     python tests/fuzz.py 300 1 your.vsdx # damage copies of a drawing at random; any crash is a bug in the tool
-    tests/fetch_corpus.sh                # downloads public files (git, ~40 MB)
-    V2G_CORPUS=<folder> python -m pytest tests -q     # + 13 real-world tests
+    tests/fetch_corpus.sh                # downloads public files (git and curl, ~80 MB) into tests/corpus; the next run uses them
+    eval "$(tests/neo4j_up.sh)"          # starts a throw-away Neo4j in Docker; the next run tests against it
+    tests/neo4j_up.sh down               # removes it
 
 | test material | what it shows | result |
 |---|---|---|
 | 53 files saved by Visio itself (.vsdx/.vsdm; test sets of the `vsdx` library, libvisio, Apache POI) | the reader copes with genuine Visio output | all read; 8 deliberately corrupted fuzzer files are rejected with a per-file error |
 | 30 binary .vsd files (libvisio, Apache POI), via LibreOffice | the legacy path runs end to end | all read (2 corrupted fuzzer files rejected) |
+| 60 genuine Visio network drawings from 22 public sources (51 .vsdx, 3 .vstx, 6 .vsd: Azure reference architectures, lab and office networks, WAN, homelab, data centre; sources in `tests/real_network.tsv`) | other people's network drawings | all read. 14 of them were compared with the rendered picture by hand (`tests/test_real.py`): the devices, addresses, areas and links checked there are right. Over all 60 files 54 % of the devices get a kind; most of the rest are cloud services and icons without a stencil name, listed as `unknown-type` |
+| the same 60 files, the examples and the reader test files loaded into Neo4j 5 and read back | the import | every node, relationship and property value comes back as written; importing twice changes nothing |
+| 700 damaged copies of these drawings | robustness | 0 crashes, every output file well-formed |
 | a hand-drawn campus diagram made in Visio (858 shapes; github.com/pondzod/homework) | a real, untidy drawing | 60 devices all typed, 21 of 22 access switches paired with their building caption, 27 subnets, user areas, DMZ / data-centre bars resolved; 1 loose connector end reported |
 | 14 draw.io diagrams generated from CDP/LLDP captures (nettopo, netdiag), converted to Visio | port labels on both link ends, with a known right answer | links 79/79, port labels 128/128; 98% when half the glue and captions are removed |
 | 13 hand-made draw.io network templates (jgraph/drawio), converted to Visio | layouts drawn by people, known right answer for links | links 100% tidy, 99% untidy, 99% with all stencils removed |
@@ -392,10 +396,14 @@ scores the result against that truth. No third-party file is shipped with this p
 - Free prose ("the uplink to the old core will be removed in Q3") stays text in `description`.
 - The overlay in the review page is schematic (boxes and lines), not a rendering of the Visio page.
 - The weight-based layout is exact up to about 1,200 devices in view and approximate above.
-- Only one real, hand-made Visio *network* drawing could be found publicly, and none with bubbles or crypto
-  gateways; the other real material is stencil sets, reader test files, 287 real non-network drawings and designs
-  re-drawn from their documentation. Expect to add a
-  few rules for your own house style - `inspect` and the review page are made for that.
+- Most of the genuine network drawings found publicly show cloud architectures; classic on-premises drawings are fewer,
+  and none has connection bubbles or crypto gateways. Those are tested with drawings made for this project only. Expect
+  to add a few rules for your own house style - `inspect` and the review page are made for that.
+- Circled numbers 1, 2, 3 ... beside arrows are taken for the steps of an explanation, elsewhere for connection bubbles.
+  Where the position does not tell, the page is read as bubbles and reported as `maybe-step-numbers`.
+- Binary .vsd files read through LibreOffice arrive without stencil names and with their symbols in pieces. The pieces are
+  put together again where they overlap; tightly packed or overlapping symbols can still come out as several devices
+  or as one. Save such files as .vsdx in Visio if you can.
 - Rules made in the review page test one or two properties of a shape (stencil, colour, text pattern ...). Conditions
   that combine more, or new text patterns, are written under *Rules › Advanced*.
-- Not verified against a live Neo4j, a real Visio-COM conversion, or a live LLM call.
+- Not verified against a real Visio-COM conversion or a live LLM call. Neo4j was tested with version 5 (Community).

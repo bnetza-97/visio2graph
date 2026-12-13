@@ -198,7 +198,7 @@ def build_graph(results, cfg):
     ents = []
     for doc, page, units in results:
         g.node(f"diagram:{doc.name}", "Diagram", name=doc.name, path=doc.path, format=doc.fmt)
-        g.node(f"page:{doc.name}#{page.index}", "Page", name=page.name, index=page.index, diagram=doc.name,
+        g.node(f"page:{doc.name}#{page.index}", "Page", name=page.name, title=page.title or None, index=page.index, diagram=doc.name,
                background=page.background or None, width=round(page.width, 3), height=round(page.height, 3))
         g.rel("PAGE_OF", f"page:{doc.name}#{page.index}", f"diagram:{doc.name}")
         ents += [u for u in units if u.role in ("node", "bus", "ref")]

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Downloads the public files the real-world tests run against (about 40 MB, needs git).
+# Downloads the public files the real-world tests run against (about 80 MB, needs git and curl).
 # Nothing here is redistributed with visio2graph; each repository keeps its own licence.
 #   usage: tests/fetch_corpus.sh [target-dir]      (default: tests/corpus)
 # then:    python -m pytest tests -q               (corpus tests stop being skipped)
 set -u
+here="$(cd "$(dirname "$0")" && pwd)"
 dir="${1:-$(dirname "$0")/corpus}"
 mkdir -p "$dir" && cd "$dir" || exit 1
 
@@ -27,3 +28,18 @@ clone pondzod               pondzod/homework      file_temp
 clone netasservice_nettopo  netasservice/nettopo
 clone gwoodwa1_netdiag      gwoodwa1/netdiag
 clone jgraph_drawio         jgraph/drawio         src/main/webapp/templates/network
+
+# genuine network drawings (Azure reference architectures, lab topologies, office / WAN / homelab networks), file by file
+list="$here/real_network.tsv"
+got=0; bad=0
+while IFS=$'\t' read -r path sum url _; do
+  case "$path" in ''|'#'*) continue;; esac
+  f="real_network/$path"
+  if [ ! -s "$f" ]; then
+    mkdir -p "$(dirname "$f")"
+    curl -fsSL --retry 2 --max-time 120 -o "$f.part" "$url" && mv "$f.part" "$f" || { rm -f "$f.part"; echo "failed: $url"; bad=$((bad+1)); continue; }
+  fi
+  [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$sum" ] || echo "note: $path has changed at its source; tests that check its exact content are skipped"
+  got=$((got+1))
+done < "$list"
+echo "real_network: $got files, $bad failed"

@@ -8,7 +8,7 @@ import os
 import re
 import xml.etree.ElementTree as ET
 from ..model import Document, Page, Shape
-from .common import local, norm_color
+from .common import _INVISIBLE, local, norm_color
 
 _UNITS = {"cm": 1 / 2.54, "mm": 1 / 25.4, "in": 1.0, "pt": 1 / 72, "pc": 1 / 6, "px": 1 / 96}
 _GEOM = {"rect", "polygon", "ellipse", "circle", "path", "custom-shape", "polyline", "line", "connector",
@@ -33,7 +33,7 @@ def _text(el):
     paras = []
     for p in el.iter():
         if local(p.tag) == "p":
-            t = "".join(p.itertext()).strip()
+            t = _INVISIBLE.sub("", "".join(p.itertext())).strip()
             if t:
                 paras.append(t)
     return "\n".join(paras)
@@ -62,6 +62,71 @@ def _path_points(d):
             pts.append(p)
             cur = p
     return pts, closed
+
+
+def regroup_symbols(page, limit=0.2, least=4):
+    """LibreOffice dissolves the groups of a .vsd file: one PC symbol arrives as twenty loose strokes and faces. They
+    still follow each other in drawing order and lie on top of each other, so overlapping text-less pieces between two
+    texts are put together again as long as the result stays symbol-sized."""
+    top = limit * max(page.width, page.height)
+    member = {}                             # root sid -> sid of the group it went into
+
+    def has_text(s):
+        return bool(s.text) or any(has_text(page.shapes[c]) for c in s.children)
+
+    def within(a, b, m):
+        return a[0] >= b[0] - m and a[1] >= b[1] - m and a[2] <= b[2] + m and a[3] <= b[3] + m
+
+    def merge(run):
+        faces = sorted((sid for sid in run if not page.shapes[sid].is_1d), key=lambda i: page.shapes[i].bbox[0])
+        up = {sid: sid for sid in faces}
+
+        def find(x):
+            while up[x] != x:
+                up[x] = up[up[x]]
+                x = up[x]
+            return x
+        active = []
+        for sid in faces:                   # sweep from left to right: only pieces that still reach this far can overlap
+            b = page.shapes[sid].bbox
+            active = [o for o in active if page.shapes[o].bbox[2] > b[0]]
+            for o in active:
+                q = page.shapes[o].bbox
+                ow, oh = min(q[2], b[2]) - b[0], min(q[3], b[3]) - max(q[1], b[1])
+                small = min((b[2] - b[0]) * (b[3] - b[1]), (q[2] - q[0]) * (q[3] - q[1]))
+                if ow > 0 and oh > 0 and ow * oh >= 0.1 * small:
+                    up[find(o)] = find(sid)
+            active.append(sid)
+        groups = {}
+        for sid in faces:
+            groups.setdefault(find(sid), []).append(sid)
+        strokes = [sid for sid in run if page.shapes[sid].is_1d]
+        for sids in groups.values():
+            bs = [page.shapes[i].bbox for i in sids]
+            box = (min(b[0] for b in bs), min(b[1] for b in bs), max(b[2] for b in bs), max(b[3] for b in bs))
+            dim = max(box[2] - box[0], box[3] - box[1])
+            sids += [i for i in strokes if i not in member and within(page.shapes[i].bbox, box, 0.03 * dim)]
+            if len(sids) < least or dim > top:
+                continue
+            sids.sort(key=lambda i: page.shapes[i].z)
+            g = Shape(sid=f"g{sids[0]}", parent=None)
+            g.kind, g.bbox, g.children, g.z = "Group", box, sids, page.shapes[sids[0]].z
+            page.shapes[g.sid] = g
+            for i in sids:
+                page.shapes[i].parent = member[i] = g.sid
+
+    run = []
+    for sid in page.roots:
+        s = page.shapes[sid]
+        if s.hidden:
+            continue
+        if has_text(s) or s.image:
+            merge(run)
+            run = []
+        elif not (s.begin_arrow or s.end_arrow) and max(s.bbox[2] - s.bbox[0], s.bbox[3] - s.bbox[1]) <= top:
+            run.append(sid)
+    merge(run)
+    page.roots = list(dict.fromkeys(member.get(sid, sid) for sid in page.roots))
 
 
 def read_fodg(path):
@@ -184,6 +249,12 @@ def read_fodg(path):
             return "text", ""
 
         def walk(el, parent):
+            s = build(el, parent)
+            if s is not None and _attr(el, "display") == "none":        # on a layer that is switched to invisible
+                s.hidden = True
+            return s
+
+        def build(el, parent):
             t = local(el.tag)
             if t == "g":
                 kids = [c for c in el if local(c.tag) in _GEOM or local(c.tag) in ("g", "frame")]
@@ -201,6 +272,7 @@ def read_fodg(path):
                     s = new(parent)
                     prim(geoms[0], s)
                     s.text = "\n".join(x for x in (_text(geoms[0]), own_text) if x)
+                    s.hidden = _attr(geoms[0], "display") == "none"
                     return s
                 s = new(parent)
                 s.kind = "Group"
@@ -211,6 +283,7 @@ def read_fodg(path):
                     if k is not None:
                         s.children.append(k.sid)
                         boxes.append(k.bbox)
+                s.hidden = bool(s.children) and all(page.shapes[c].hidden for c in s.children)
                 if boxes:
                     s.bbox = (min(b[0] for b in boxes), min(b[1] for b in boxes),
                               max(b[2] for b in boxes), max(b[3] for b in boxes))
@@ -243,5 +316,6 @@ def read_fodg(path):
             s = walk(el, None)
             if s is not None:
                 page.roots.append(s.sid)
+        regroup_symbols(page)
         doc.pages.append(page)
     return doc

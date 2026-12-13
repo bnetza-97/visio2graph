@@ -23,7 +23,7 @@ from visio2graph.cli import main as cli                         # noqa: E402
 from visio2graph.config import load_config                      # noqa: E402
 from visio2graph.review import ReviewApp, make_server           # noqa: E402
 
-CHROME = next((p for p in ("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser") if os.path.exists(p)), None)
+from browser import CHROME                              # noqa: E402
 MASTERS = mk.M + [(20, "Acme Viper-208", [Sh(5, 0.3, 0.3, 0.6, 0.6)])]
 ACME = 20
 

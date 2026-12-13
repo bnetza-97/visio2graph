@@ -128,7 +128,7 @@ def test_custom_relationship_type_is_made_safe(tmp_path, cfg):
     c = merge(cfg, {"link_rules_prepend": [{"name": "green", "when": {"line_color_name": "green"}, "set": {"type": "fibre", "rel": "dark fibre`) DELETE"}}]})
     res = run([path], c)
     assert [r["type"] for r in res.graph.rels.values() if r["props"].get("type") == "fibre"] == ["DARK_FIBRE___DELETE"]
-    assert "MERGE (a)-[e:DARK_FIBRE___DELETE {uid: row.props.uid}]->(b)" in "\n".join(export.cypher_statements(res.graph))
+    assert "MERGE (a)-[e:`DARK_FIBRE___DELETE` {uid: row.props.uid}]->(b)" in "\n".join(export.cypher_statements(res.graph))
 
 
 # =============================================================== several networks in one file / several files
@@ -228,3 +228,30 @@ def test_empty_pages_and_drawing_aids(tmp_path, cfg):
     assert {u.rule for _, _, us in res.pages for u in us if u.s.kind == "Guide"} == {"guide"}
     state = write_outputs(res, cfg, str(tmp_path / "o"))
     assert [len(pg["units"]) for pg in state["docs"][0]["pages"]] == [0, 5, 0]
+
+
+@pytest.mark.parametrize("text", ["a\x00b\x0bc\x1f", "a\ud800b", "a\r\nb", "a￾b￿", "<&>\"']]>"])
+def test_every_output_file_stays_readable_whatever_the_text(tmp_path, text):
+    """Shape text is clean XML, but names also come from CSV files, LLM answers and the review page."""
+    import csv
+    import json
+    import xml.etree.ElementTree as ET
+    from visio2graph.export import write_graphml, write_json, write_neo4j
+    from visio2graph.graph import Graph
+    g = Graph()
+    g.node("a" + text, "Device", name=text, **{'odd "<&> key': text})
+    g.node("b", "Device", name="b")
+    g.rel("CONNECTED_TO", "a" + text, "b", uid="l" + text, **{'odd "<&> key': text})
+    write_json(g, str(tmp_path / "g.json"))
+    write_graphml(g, str(tmp_path / "g.graphml"))
+    write_neo4j(g, str(tmp_path / "n"))
+    root = ET.parse(tmp_path / "g.graphml").getroot()
+    ns = "{http://graphml.graphdrawing.org/xmlns}"
+    ids = [n.get("id") for n in root.iter(ns + "node")]
+    edge = next(root.iter(ns + "edge"))
+    assert len(ids) == 2 and edge.get("source") in ids and edge.get("target") == "b"
+    keys = {k.get("id") for k in root.iter(ns + "key")}
+    assert {d.get("key") for d in root.iter(ns + "data")} <= keys
+    assert len(json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))["nodes"]) == 2
+    with open(tmp_path / "n" / "nodes_Device.csv", encoding="utf-8", newline="") as f:
+        assert len(list(csv.reader(f))) == 3

@@ -172,6 +172,42 @@ def _row_order(rows):
     return sorted((rk for rk in rows if rk != "_"), key=lambda k: fnum(rows[k].get("_IX", k), 0))
 
 
+_INVISIBLE = re.compile("[\u200b-\u200d\u2060\ufeff\u00ad]")     # zero-width characters, soft hyphen: pasted along, never seen
+
+
+def _route_from_parts(s, parts):
+    """A connector that is a group (a line with a symbol in its middle) draws its route with its parts. The end cells of
+    the group itself can be stale when an end is not glued, so the two outermost ends of the drawn lines count."""
+    lines = [list(p.path) for p in parts if (p.is_1d or p.open_path) and len(p.path) >= 2]
+    if not lines or len(parts) > 12:
+        return
+    ends = [q for ln in lines for q in (ln[0], ln[-1])]
+    a, b = max(((p, q) for p in ends for q in ends), key=lambda pq: math.dist(*pq))
+    span = math.dist(a, b)
+    if span < 0.5 * math.dist(s.begin, s.end) or span <= 0:
+        return
+    if math.dist(a, s.begin) + math.dist(b, s.end) > math.dist(b, s.begin) + math.dist(a, s.end):
+        a, b = b, a
+    path, cur = [a], a
+    while lines and math.dist(cur, b) > 1e-6:           # string the pieces together, bridging the symbol in the middle
+        ln = min(lines, key=lambda l: min(math.dist(cur, l[0]), math.dist(cur, l[-1])))
+        if min(math.dist(cur, ln[0]), math.dist(cur, ln[-1])) > 0.3 * span:
+            break
+        lines.remove(ln)
+        if math.dist(cur, ln[-1]) < math.dist(cur, ln[0]):
+            ln = ln[::-1]
+        if math.dist(ln[-1], b) > math.dist(cur, b) + 0.3 * span:
+            continue
+        path += [q for q in ln if math.dist(q, path[-1]) > 1e-6]
+        cur = path[-1]
+    if math.dist(cur, b) > 1e-6:
+        path = [a, b]
+    s.path = path
+    s.begin, s.end = a, b
+    xs, ys = [q[0] for q in path], [q[1] for q in path]
+    s.bbox = (min(xs), min(ys), max(xs), max(ys))
+
+
 def build_page(index, name, width, height, roots, connects, masters, layers=None,
                background=False, back_page="", hidden_layers=None):
     page = Page(index=index, name=name, width=width, height=height, layers=layers or [],
@@ -210,7 +246,7 @@ def build_page(index, name, width, height, roots, connects, masters, layers=None
         s.kind = node.attrs.get("Type") or (mnode.attrs.get("Type") if mnode is not None else None) or "Shape"
         s.master = mname
         s.name = node.attrs.get("NameU") or node.attrs.get("Name") or ""
-        s.text = re.sub(r"[ \t ]+", " ", r.text.replace(" ", "\n").replace("\r", "\n")).strip()
+        s.text = re.sub(r"[ \t ]+", " ", _INVISIBLE.sub("", r.text).replace(" ", "\n").replace("\r", "\n")).strip()
         s.angle = ang
         counter[0] += 1
         s.z = counter[0]
@@ -222,7 +258,7 @@ def build_page(index, name, width, height, roots, connects, masters, layers=None
             s.begin, s.end = mapply(parent_mat, (bx, by)), mapply(parent_mat, (ex, ey))
 
         # --- geometry
-        sections, all_nofill = [], True
+        sections, all_nofill, tips = [], True, []
         for key in r.section_keys("Geometry"):
             rows = r.section(key)
             pts = []
@@ -239,6 +275,9 @@ def build_page(index, name, width, height, roots, connects, masters, layers=None
                 all_nofill = False
             if len(pts) >= 2:
                 sections.append(pts)
+                flags = rows.get("_", {})
+                if flags.get("NoFill") in ("1", "true") and flags.get("NoShow") not in ("1", "true"):
+                    tips += [pts[0], pts[-1]] if math.dist(pts[0], pts[-1]) > 1e-6 else []
         if s.is_1d:
             path = sections[0] if sections else [s.begin, s.end]
             d0 = math.dist(path[0], s.begin) + math.dist(path[-1], s.end)
@@ -254,6 +293,9 @@ def build_page(index, name, width, height, roots, connects, masters, layers=None
             s.open_path = True
             s.path = max(sections, key=len)
         s.bbox = (min(xs), min(ys), max(xs), max(ys))
+        if not s.is_1d:
+            b, m = s.bbox, 0.02
+            s.tips = [p for p in tips if not (b[0] - m <= p[0] <= b[2] + m and b[1] - m <= p[1] <= b[3] + m)]
         if not s.is_1d and w > 0 and h > 0 and max(w, h) / min(w, h) >= 2.5:
             # long axis of an elongated shape: where a block arrow used as a link starts and ends
             s.axis = [mapply(mat, (0, h / 2)), mapply(mat, (w, h / 2))] if w > h else [mapply(mat, (w / 2, 0)), mapply(mat, (w / 2, h))]
@@ -270,7 +312,7 @@ def build_page(index, name, width, height, roots, connects, masters, layers=None
             colored = []                         # (character, colour) for the raw text
             for ix, piece in r.runs:
                 col = char_color(ix)
-                colored += [(ch, col) for ch in piece.replace("\u2028", "\n").replace("\r", "\n")]
+                colored += [(ch, col) for ch in _INVISIBLE.sub("", piece).replace("\u2028", "\n").replace("\r", "\n")]
             raw_lines, cur = [], []
             for ch, col in colored:
                 if ch == "\n":
@@ -350,7 +392,13 @@ def build_page(index, name, width, height, roots, connects, masters, layers=None
         for c in kids:
             s.children.append(c.id)
             walk(c, s.sid, mat, mctx)
+        if not (kids or s.is_1d or s.text or s.image or s.props or s.structure or s.master or s.kind not in ("Shape", "Group")
+                or r.section_keys("Geometry") or s.sid in glued):
+            s.hidden = True                 # an emptied group: it still exists in the file, but Visio draws nothing
+        if s.is_1d and kids and not r.section_keys("Geometry"):
+            _route_from_parts(s, [page.shapes[c.id] for c in kids if c.id in page.shapes])
 
+    glued = {str(c[2]) for c in connects}
     for root in roots:
         page.roots.append(root.id)
         walk(root, None, IDENT, None)

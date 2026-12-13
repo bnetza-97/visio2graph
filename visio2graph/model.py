@@ -42,6 +42,7 @@ class Shape:
     geom: str = ""                # ellipse | rect | '' (other)
     hidden: bool = False          # all of its layers are switched to invisible
     rel_target: str = ""          # a Visio callout: the shape it is attached to
+    tips: list = field(default_factory=list)   # ends of unfilled lines drawn out of a 2-D shape (arms of an Ethernet bar)
     axis: list = field(default_factory=list)   # long axis of an elongated 2-D shape (e.g. a block arrow), page coords
 
     @property
@@ -80,6 +81,7 @@ class Page:
     roots: list = field(default_factory=list)    # top-level sids in z order
     connects: list = field(default_factory=list)
     layers: list = field(default_factory=list)
+    title: str = ""               # heading written above the drawing
     hidden_layers: list = field(default_factory=list)   # names of layers that are switched to invisible
 
 

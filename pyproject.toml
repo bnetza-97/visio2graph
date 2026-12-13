@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "visio2graph"
+version = "0.5.0"
+description = "Rule-based conversion of Visio network diagrams into graph data (Neo4j)"
+requires-python = ">=3.9"
+dependencies = ["PyYAML>=5"]
+
+[project.optional-dependencies]
+neo4j = ["neo4j>=5"]
+
+[project.scripts]
+visio2graph = "visio2graph.cli:main"
+
+[tool.setuptools]
+packages = ["visio2graph", "visio2graph.readers"]
+
+[tool.setuptools.package-data]
+visio2graph = ["default_config.yaml", "viewer.html"]

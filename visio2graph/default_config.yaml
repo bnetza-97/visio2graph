@@ -1,0 +1,474 @@
+# visio2graph rule configuration.
+# Everything that depends on how a diagram is drawn lives here, not in code.
+# Your own config file only needs the keys you want to change. Dicts are merged,
+# lists are replaced - or use  <key>_prepend / <key>_append  to add to a list.
+#
+# RULE SYNTAX (role_rules, type_rules, link_rules):
+#   - name: any label (shown in the review UI as "decided by")
+#     when: {feature: test, ...}        # all tests must hold
+#     set:  {role: ..., type: ..., confidence: 0..1}
+#   Tests:  string  -> case-insensitive regex (matches any element of a list)
+#           true/false, number, {gt|gte|lt|lte|eq: n}, {in: [..]}
+#           all: [..], any: [..], not: {..}
+#           props: {"key regex": "value regex"}    (Shape Data)
+#   Features: master, name, text, kind, page, role, type, is_1d, open_path,
+#     has_text, has_master, has_image, is_group, width, height, area,
+#     area_ratio (share of page), aspect, fill, fill_name, line_color,
+#     line_color_name, line_pattern, line_weight, no_fill, no_line, arrows,
+#     layers, props, prop_keys, user_keys, structure, contains_count,
+#     contains_nodes, contains_shapes, inner_text (text of shapes lying inside), format, glue_in, control_glue, child_count, text_lines, image,
+#     background.   Colour names: red orange yellow green cyan blue purple
+#     pink white grey black.   Run "visio2graph inspect FILE" to see the values.
+
+pages:
+  include: ""            # regex on page names; empty = all
+  exclude: ""
+  background: separate   # separate | skip
+
+grouping:
+  # A group WITHOUT a master is treated as one object unless it contains
+  # connectors / stencil shapes, or is bigger than this share of the page.
+  explode_if_contains_1d: true
+  explode_if_contains_masters: true
+  explode_area_ratio: 0.25
+
+# Switch individual built-in rules / text patterns off by name instead of copying the lists.
+disable_rules: []
+disable_extractors: []
+
+# First matching rule wins. Roles: node, edge, bus, container, label, ignore,
+# auto (= node if something connects to it, else label if it has text, else ignore).
+role_rules:
+  # shapes on layers that are switched to invisible in Visio (old planning states, helper lines) are not part of the drawing
+  - {name: hidden-layer, when: {hidden: true}, set: {role: ignore}}
+  # Visio's own drawing aids are not content
+  - {name: guide, when: {kind: "^guide$"}, set: {role: ignore}}
+  - {name: visio-container, when: {structure: "container|list"}, set: {role: container}}
+  - {name: visio-callout, when: {structure: callout}, set: {role: label}}
+  - {name: attribute-icon, when: {master: "\\battribute|scalable group tag|\\bsgts?\\b|multiple attributes"}, set: {role: ignore}}
+  - {name: title-legend, when: {any: [{master: "title|legend|border|logo|revision"}, {layers: "title|legend|border"}]}, set: {role: ignore}}
+  # a box whose first text is "Legend" / "Key": the box and all sample icons in it are decoration
+  - {name: legend-box, when: {contains_count: {gte: 1}, any: [{text: "^(legend|legende|key|symbols?|zeichenerkl)"}, {inner_text: "^(legend|legende|key|symbols?|zeichenerkl)"}]}, set: {role: ignore, ignore_contents: true}}
+  # connection bubbles: "(A)" here and "(A)" elsewhere are the two ends of one link. Visio's own
+  # on-page / off-page reference shapes always count; any other small circle with a short text
+  # counts only if the same text is circled at least twice in the file.
+  - {name: page-reference, when: {master: "(on|off)[- ]?page|\\breference\\b|\\bbubble\\b"}, set: {role: ref}}
+  # a small circle with a short number / letter code that occurs at least twice: a connection bubble ("see the other 7")
+  - {name: bubble, when: {geom: ellipse, is_1d: false, has_image: false, text: "^\\s*[A-Za-z0-9][A-Za-z0-9._/#+-]{0,5}\\s*$", aspect: {gte: 0.6, lte: 1.6}, rel_size: {lte: 1.0}}, set: {role: ref, needs_twin: true}}
+  - {name: notes-box, when: {has_master: false, text: "^\\s*(notes?|hinweis(e)?|remarks?|ip[- ]?plan|addressing|address plan|vlans?( table| plan)?|legende?)\\s*:?\\s*\\n"}, set: {role: note}}
+  - {name: bus-master, when: {master: "ethernet|token.?ring|\\bbus\\b|backbone|star"}, set: {role: bus}}
+  - {name: control-glue-hub, when: {control_glue: {gte: 2}}, set: {role: bus}}
+  - {name: connector, when: {is_1d: true}, set: {role: edge}}
+  # a block arrow (2-D shape) laid between two symbols is a link too; its long axis is the line
+  - {name: block-arrow, when: {is_1d: false, elongated: true, has_image: false, is_group: false, master: "arrow|pfeil|\\bline\\b|\\blinie\\b|\\blink\\b|verbind", contains_count: 0}, set: {role: edge, confidence: 0.75}}
+  - {name: open-polyline, when: {open_path: true, has_text: false}, set: {role: edge, confidence: 0.8}}
+  - {name: area-box, when: {has_master: false, has_image: false, contains_nodes: {gte: 1}}, set: {role: container, confidence: 0.85}}
+  - {name: area-box-plain, when: {has_master: false, has_image: false, is_group: false, contains_shapes: {gte: 2}}, set: {role: container, confidence: 0.7}}
+  - {name: area-box-converted, when: {format: fodg, has_image: false, contains_shapes: {gte: 2}}, set: {role: container, confidence: 0.7}}
+  - {name: area-box-named, when: {has_master: false, has_image: false, is_group: false, is_1d: false, contains_shapes: {gte: 1},
+     text: "\\d+\\.\\d+\\.\\d+\\.\\d+\\s?/\\s?\\d+|\\b(dmz|vlan|zone|lan|wan|netz|network|subnet|standort|site|raum|room|rack|geb(ä|ae)ude|building|floor|etage|rz|data ?cent(er|re)|campus|office|b(ü|ue)ro)\\b"},
+     set: {role: container, confidence: 0.75}}
+  - {name: enclosing-shape, when: {contains_nodes: {gte: 2}, is_1d: false, has_image: false}, set: {role: container, confidence: 0.8}}
+  - {name: area-master, when: {master: "container|zone|area|region|boundary|room", contains_count: {gte: 1}}, set: {role: container}}
+  - {name: text-master, when: {master: "^text|label|annotation|note", has_text: true}, set: {role: label}}
+  - {name: text-only, when: {has_text: true, has_master: false, has_image: false, no_fill: true, no_line: true}, set: {role: label}}
+  - {name: converted-shape, when: {format: fodg, has_text: true, is_1d: false, open_path: false}, set: {role: node, confidence: 0.6}}
+  - {name: stencil-shape, when: {has_master: true}, set: {role: node}}
+  - {name: picture, when: {has_image: true}, set: {role: node, confidence: 0.8}}
+  - {name: hand-drawn-group, when: {is_group: true}, set: {role: node, confidence: 0.6}}
+default_role: auto
+
+# Device / zone / link kinds. First match wins; unmatched nodes become "unknown"
+# and are listed for review. Add your own stencil names or icon hashes on top
+# with type_rules_prepend.
+type_rules:
+  # crypto gateways / encryptors (red side - black side). By stencil name or by what is written on the symbol,
+  # before the generic rules: a SINA box drawn with a server icon is still a crypto gateway.
+  - {name: sina-management, when: {role: node, text: "\\bsina[- ]?(management|mgmt|manager)"}, set: {type: controller}}
+  - {name: sina-client, when: {role: node, text: "\\bsina[- ]?(workstation|terminal|tablet|client|thin)"}, set: {type: client}}
+  - {name: data-diode, when: {role: node, any: [{master: "diode|one[- ]?way"}, {text: "\\bdiode\\b|one[- ]?way( gateway)?\\b"}]}, set: {type: data_diode}}
+  - {name: crypto, when: {role: node, any: [{master: "\\bsina\\b|krypto|crypto ?(box|gateway|device|unit)|kryptoger|encryptor|encryption (device|unit|gateway)|verschl(ü|ue)ssel|taclane|\\bhaipe\\b|\\bkg-?\\d{2,3}[a-z]?\\b|sitline|datacryptor|genucrypt|\\bl[23][- ]?box"}, {text: "\\bsina\\b|krypto|crypto ?(box|gateway|device|unit)|kryptoger|encryptor|verschl(ü|ue)ssel(er|ungsger)|taclane|\\bhaipe\\b|\\bkg-?\\d{2,3}[a-z]?\\b|sitline|datacryptor|genucrypt|\\bl[23][- ]?box"}]}, set: {type: crypto_gateway}}
+  - {name: fw, when: {role: node, master: "firewall|brandmauer|\\bfw\\b|\\basa\\b|palo|forti|checkpoint|\\bpix\\b|firepower|\\bftd\\b|\\bngfw\\b|\\bips\\b|\\bids\\b"}, set: {type: firewall}}
+  - {name: controller, when: {role: node, master: "\\bapic\\b|dna center|catalyst center|vmanage|vsmart|vbond|\\bise\\b|prime infrastructure|stealthwatch|flow (collector|sensor)|defense orchestrator|controller|\\bnms\\b|udp director"}, set: {type: controller}}
+  - {name: security-service, when: {role: node, master: "\\besa\\b|\\bwsa\\b|email security|secure (email|web|endpoint|workload|access|malware|network)|umbrella|\\bduo\\b|\\bamp\\b|threatgrid|tetration|anyconnect|trustsec|deep packet"}, set: {type: security_service}}
+  - {name: fabric-switch, when: {role: node, master: "border node|edge node|control plane node|extended node|fabric in a box|\\baci (leaf|spine)|\\bleaf\\b|\\bspine\\b|stackwise|\\bsvl\\b|supervisor|\\bstack\\b"}, set: {type: switch}}
+  - {name: logical-area, when: {role: node, master: "fabric (site|zone)|virtual network|\\btransit\\b|remainder of the|sd[- ]access|\\bgroup\\b|globalcalifornia"}, set: {type: logical}}
+  - {name: iot, when: {role: node, master: "camera|\\blights?\\b|thermostat|badge reader|sensor|machinery|card reader|healthcare|\\biot\\b|\\bplc\\b"}, set: {type: iot}}
+  - {name: collaboration, when: {role: node, master: "telepresence|webex|video ?conf"}, set: {type: collaboration}}
+  - {name: infra-service, when: {role: node, master: "\\bdhcp\\b|\\bdns\\b|active directory|\\bntp\\b|radius|tacacs"}, set: {type: server}}
+  - {name: security-appliance, when: {role: node, master: "\\bwaf\\b|web application firewall|content filter|\\bddos\\b|\\bdlp\\b|ssl decrypt|\\bsiem\\b|\\bnac\\b|\\bproxy\\b|\\bhips\\b|sandbox"}, set: {type: security_service}}
+  - {name: monitoring, when: {role: node, master: "packet broker|network (tap|analy[sz]er)|\\btap\\b|\\bprobe\\b|sniffer|\\bapm\\b|forensics|lawful intercept|\\bdpi\\b"}, set: {type: monitoring}}
+  - {name: power, when: {role: node, master: "\\bups\\b|uninterruptible|\\bpdu\\b|power (supply|strip)"}, set: {type: power}}
+  - {name: lb, when: {role: node, master: "load.?balanc|\\bf5\\b|\\badc\\b|content.?switch"}, set: {type: load_balancer}}
+  - {name: ap, when: {role: node, master: "access.?point|wireless|funk|\\bwlan\\b|\\bwifi\\b|\\bwlc\\b|\\bap\\b"}, set: {type: wireless}}
+  - {name: sw, when: {role: node, master: "switch|\\bhub\\b|catalyst|nexus|bridge|br(ü|ue)cke|verteiler|fabric extender|\\bfex\\b|\\bmls\\b"}, set: {type: switch}}
+  - {name: rtr, when: {role: node, master: "router|gateway|\\bisr\\b|\\basr\\b"}, set: {type: router}}
+  - {name: nat-gw, when: {role: node, master: "\\bnat\\b"}, set: {type: router, confidence: 0.7}}
+  - {name: cloud, when: {role: node, master: "cloud|wolke|internet|\\bwan\\b|\\bisp\\b|mpls|provider"}, set: {type: cloud}}
+  - {name: storage, when: {role: node, master: "storage|speicher|(?<![a-z])san(?![a-z])|(?<![a-z])nas(?![a-z])|disk|tape|bandlaufwerk"}, set: {type: storage}}
+  - {name: srv, when: {role: node, master: "server|mainframe|\\bhost\\b|\\bvm\\b|virtual.?machine|database|rack|cluster"}, set: {type: server}}
+  - {name: vpn, when: {role: node, master: "vpn|concentrator"}, set: {type: vpn}}
+  - {name: phone, when: {role: node, master: "phone|telefon|voip|pbx|tk-anlage"}, set: {type: phone}}
+  - {name: printer, when: {role: node, master: "print|drucker|plotter|scanner|fax"}, set: {type: printer}}
+  - {name: client, when: {role: node, master: "\\bpc\\b|workstation|laptop|notebook|desktop|rechner|arbeitsplatz|terminal|tablet|smart ?(phone|device)|mobile|user|client|monitor|computer|i?mac\\b|macintosh|administrator|\\bperson\\b|people"}, set: {type: client}}
+  - {name: modem, when: {role: node, master: "modem|\\bdsl\\b|\\bcsu\\b|satellite|antenna"}, set: {type: modem}}
+  # Visio's own network stencils carry ShapeType / SubShapeType in their Shape Data
+  - {name: sd-fw, when: {role: node, props: {"shape.?type": "firewall"}}, set: {type: firewall, confidence: 0.85}}
+  - {name: sd-ap, when: {role: node, props: {"shape.?type": "access.?point|wireless"}}, set: {type: wireless, confidence: 0.85}}
+  - {name: sd-sw, when: {role: node, props: {"shape.?type": "switch|hub|bridge"}}, set: {type: switch, confidence: 0.85}}
+  - {name: sd-rtr, when: {role: node, props: {"shape.?type": "router"}}, set: {type: router, confidence: 0.85}}
+  - {name: sd-srv, when: {role: node, props: {"shape.?type": "server|mainframe"}}, set: {type: server, confidence: 0.85}}
+  - {name: sd-phone, when: {role: node, props: {"shape.?type": "phone|pbx"}}, set: {type: phone, confidence: 0.85}}
+  - {name: sd-print, when: {role: node, props: {"shape.?type": "print|fax|scanner"}}, set: {type: printer, confidence: 0.85}}
+  - {name: sd-client, when: {role: node, props: {"shape.?type": "computer|laptop|pc|macintosh|terminal|tablet"}}, set: {type: client, confidence: 0.85}}
+  # fall back on naming conventions found in the text (lower confidence)
+  - {name: fw-name, when: {role: node, text: "(^|[^a-z])(fw|asa|pa|fgt)[-_ ]?[a-z0-9]"}, set: {type: firewall, confidence: 0.6}}
+  - {name: sw-name, when: {role: node, text: "(^|[^a-z])(sw|switch|dsw|asw|csw)[-_ ]?[a-z0-9]"}, set: {type: switch, confidence: 0.6}}
+  - {name: rtr-name, when: {role: node, text: "(^|[^a-z])(rtr|rt|router|gw)[-_ ]?[a-z0-9]"}, set: {type: router, confidence: 0.6}}
+  - {name: srv-name, when: {role: node, text: "(^|[^a-z])(srv|server|esx|db|web|app)[-_ ]?[a-z0-9]"}, set: {type: server, confidence: 0.6}}
+  - {name: storage-name, when: {role: node, text: "(^|[^a-z])(nas|san|stor|filer|netapp)[-_ ]?[a-z0-9]"}, set: {type: storage, confidence: 0.6}}
+  - {name: ap-name, when: {role: node, text: "(^|[^a-z])(ap|wap|wlc)[-_ ]?\\d"}, set: {type: wireless, confidence: 0.6}}
+  - {name: printer-name, when: {role: node, text: "(^|[^a-z])(prn|printer|drucker|mfp)[-_ ]?[a-z0-9]"}, set: {type: printer, confidence: 0.6}}
+  - {name: client-name, when: {role: node, text: "(^|[^a-z])(pc|ws|nb|wks|laptop|client)[-_ ]?\\d"}, set: {type: client, confidence: 0.6}}
+  - {name: internet-name, when: {role: node, text: "^(internet|wan|isp|mpls)\\b"}, set: {type: cloud, confidence: 0.6}}
+  - {name: junction, when: {role: bus, is_1d: true, master: "^$|connector|line"}, set: {type: junction}}
+  - {name: segment, when: {role: bus}, set: {type: segment}}
+  - {name: security-zone, when: {role: container, text: "^\\s*(inside|outside|dmz\\d*|trust(ed)?|untrust(ed)?|internet|guest|perimeter)\\b"}, set: {type: security_zone}}
+  - {name: red-zone, when: {role: container, text: "^\\s*(red|rot(es|er)?)\\b|\\b(red|rotes?) (net|netz|network|lan|zone|bereich|side|seite)|protected (net|network|zone)|gesch(ü|ue)tzt"}, set: {type: red_zone}}
+  - {name: black-zone, when: {role: container, text: "^\\s*(black|schwarz(es|er)?)\\b|\\b(black|schwarzes?) (net|netz|network|lan|zone|bereich|side|seite)|transport ?(net|netz|network)|transfernetz"}, set: {type: black_zone}}
+  - {name: ospf-area-zone, when: {role: container, text: "\\barea\\s+\\d"}, set: {type: ospf_area}}
+  - {name: as-zone, when: {role: container, text: "\\bASN?\\s?\\d"}, set: {type: autonomous_system}}
+  - {name: subnet-zone, when: {role: container, text: "\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+"}, set: {type: subnet}}
+  - {name: vlan-zone, when: {role: container, text: "\\bvlan\\b"}, set: {type: vlan}}
+default_types: {node: unknown, container: zone, edge: link, bus: segment, ref: reference}
+
+# Link kinds from line style, e.g. dashed = wireless, red = fibre. Empty by default.
+# Extra features here: text (the line's own text plus attached labels), kinds (what was found in
+# it: service, action, vlan, interface ...), arrows, lag, vlan_count. "rel" changes the relationship
+# type in the database; any other key under "set" becomes a property of the link.
+link_rules:
+  - {name: flow, when: {arrows: true, kinds: "^(service|action)$"}, set: {type: flow, rel: FLOW}}
+  - {name: tunnel, when: {text: "ipsec|\\bvpn\\b|tunnel|\\bgre\\b|dmvpn|ikev[12]"}, set: {type: tunnel}}
+  - {name: peer-link, when: {text: "\\bstack|\\bvss\\b|vpc peer|peer[- ]?link|\\bmlag\\b|\\bsvl\\b|\\bisl\\b"}, set: {type: peer_link}}
+  - {name: wireless, when: {any: [{text: "wi-?fi|wireless|\\bssid\\b|\\bwlan\\b|funk"}, {master: "comm-?link|kommunikationsverbindung|wireless|funk|lightning|blitz"}]}, set: {type: wireless}}
+#  - {name: dashed, when: {line_pattern: {gte: 2}}, set: {type: logical}}
+#  - {name: red, when: {line_color_name: red}, set: {type: fibre, medium: fibre}}
+
+# What a drawing states once and means everywhere.
+context:
+  scope: document             # document = a notes box / VLAN table / colour key also applies to the other pages
+  # a declared network whose note contains one of these words is meant for addresses on links
+  link_words: "p2p|point.to.point|links?\\b|transfer|transit|interconnect|uplink|\\bwan\\b"
+  learn_color_keys: true      # coloured text that names a VLAN or subnet defines what that text colour means;
+                              # a legend row "line sample + text" defines what that line colour means
+
+# Colour meanings you want to state yourself (they win over learned ones):
+color_keys: []
+#  - {color: "#ff0000", on: text, set: {vlan: 10, cidr: 10.1.10.0/24, name: Management}}
+#  - {color: "#00b050", on: line, set: {name: fibre, type: fibre}}
+
+edges:
+  snap_tolerance: null        # inches; null = snap_tolerance_rel x median device size
+  snap_tolerance_rel: 0.35
+  extend_loose_ends: true     # a line that stops short of a symbol it points at is attached to it (low confidence)
+  extend_reach_rel: 2.0       # ... within this many symbol sizes
+  snap_to_edges: true         # a line ending on another line makes that line a junction
+  snap_to_containers: true    # a line ending on the border of an area box links to that area
+  bus_through_devices: true   # a shared line drawn straight through a device symbol connects that device
+  # Shared lines (buses, lines meeting lines) become "Segment" nodes. Where their meaning is clear they are resolved:
+  collapse_segment_to_switch: true    # exactly one switch on the segment: everything on it plugs into that switch
+  segment_hub_types: [switch, wireless]
+  collapse_two_point_segment: true    # only two things on it: it was one link drawn in pieces
+  # connector text with two port names ("Gi0/1 - Gi0/2"): which end gets the first one?
+  #   reading = the end met first reading left-to-right / top-to-bottom; begin_end = Visio's begin point; none = keep on the link
+  text_interface_order: reading
+  glue_confidence: 1.0
+  snap_confidence: 0.75
+
+labels:
+  max_distance: null          # inches; null = max_distance_rel x median device height
+  max_distance_rel: 1.3
+  min_score: 0.15
+  ambiguity_margin: 0.08      # best vs second-best score closer than this -> review
+  end_zone: 0.35              # share of a line's length that counts as "at this end"
+  unnamed_node_bonus: 0.15    # nameless devices attract name-like labels
+  stray_name_reach: 3.0       # a host name with no device in reach may name a nameless device up to 3x further away
+  second_port_penalty: 0.2    # a link end that already has a port name is a less likely home for another
+  center_distance_weight: 0.1 # tie-breaker when a wide text box touches several devices
+  second_name_penalty: 0.15   # a device that already got a caption is a less likely home for another one
+  match_captions: true        # pair captions and devices jointly (one caption per device) before the greedy pass
+  learn_direction: true       # work out per page whether captions sit below/above/beside their device
+  learn_direction_min: 5      # ...from at least this many unambiguous captions
+  container_base: 0.35        # score of "text lying inside an area box"
+  weights: {node: 1.0, edge: 0.9, edge_end: 0.95, bus: 0.9}
+  # starting preference for where a caption sits relative to its device; learn_direction adjusts it per page
+  direction: {below: 1.0, above: 1.0, left: 0.95, right: 0.95, overlap: 1.0}
+  # what kind of text prefers what kind of target (added to the score)
+  affinity:
+    # names and free text lying on a line usually still describe the device next to it
+    # checked in this order: a text naming a port is a port label, one naming a firewall interface
+    # role is a link-end label, then names
+    addr_block: {node: 0.3, edge_end: -0.3, edge: -0.3}      # several addresses in one text: a device's address list
+    lag: {edge: 0.4, edge_end: 0.1}                           # bundle name with its member ports: the link as a whole
+    nameif: {edge_end: 0.3, container: 0.3, bus: 0.35, node: -0.3}
+    hostname: {node: 0.2, edge_end: -0.7, edge: -0.7, bus: -0.1, container: -0.1}
+    text: {node: 0.05, edge_end: -0.3, edge: -0.25}
+    ip: {node: 0.05, edge_end: 0.1}
+    partial: {edge_end: 0.25}
+    interface: {edge_end: 0.3, edge: 0.1}
+    cidr: {container: 0.4, edge: 0.15, node: -0.3}     # a network address never names a device
+    vlan: {container: 0.25, edge: 0.1}
+    speed: {edge: 0.3}
+    service: {edge: 0.3, node: -0.1}
+    action: {edge: 0.2}
+    mode: {edge: 0.2}
+    medium: {edge: 0.2}
+    cost: {edge: 0.3, edge_end: 0.2}
+    protocol: {edge: 0.05}
+    ospf_area: {container: 0.3}
+    vip: {node: 0.1}
+    side: {edge_end: 0.35, edge: 0.15, node: -0.2}     # red / black belongs to a link end
+
+# ---------------------------------------------------------------------------------------------
+# TEXT PATTERNS. The first capture group (or the whole match) is stored under "property".
+#   kind          drives labels.affinity and the built-in handling of addresses / ports
+#   type          int | int_list ("10,20,30-32") | speed (-> Mbit/s) | mac | lower | upper | str
+#   keep_in_name  leave the matched text in the name / description
+#   set           fixed extra fields when the pattern matches (e.g. the vendor of a model number)
+# Order matters: an earlier pattern claims its characters.
+extractors:
+  - {name: ospf-area, kind: ospf_area, property: ospf_areas, keep_in_name: true, pattern: "\\barea\\s+(\\d+(?:\\.\\d+\\.\\d+\\.\\d+)?)(?![\\d.])"}
+  - {name: gateway, kind: gateway, property: gateways, pattern: "(?:default[\\s-]?)?(?:gateway|\\bgw|\\bdgw)\\s*[:=]?\\s*(\\d{1,3}(?:\\.\\d{1,3}){3})(?![\\d./])"}
+  - {name: vip, kind: vip, property: vips, pattern: "\\b(?:vip|hsrp|vrrp|glbp|virtual(?:\\s+ip)?)(?:\\s+(?:vip|ip|group\\s*\\d+))?\\s*[:=]?\\s*(\\d{1,3}(?:\\.\\d{1,3}){3})(?![\\d./])"}
+  - {name: cidr, kind: cidr, property: cidrs, pattern: "(?<![\\d.])(\\d{1,3}(?:\\.\\d{1,3}){3}\\s?/\\s?\\d{1,2})(?!\\d)"}
+  - {name: netmask, kind: cidr, property: cidrs, pattern: "(?<![\\d.])(\\d{1,3}(?:\\.\\d{1,3}){3}\\s+(?:mask\\s+)?255\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3})(?![\\d.])"}
+  # a subnet mask on its own line belongs to the address above it; it is never a device address
+  - {name: mask, kind: mask, property: masks, pattern: "(?<![\\d.])((?:255|254|252|248|240|224|192|128)\\.(?:255|254|252|248|240|224|192|128|0)\\.(?:255|254|252|248|240|224|192|128|0)\\.(?:255|254|252|248|240|224|192|128|0))(?![\\d./])"}
+  # "10.20.x.x", "10.20.30.*": the prefix every short address on the page belongs to
+  - {name: prefix, kind: prefix, property: cidrs, pattern: "(?<![\\d.])(\\d{1,3}(?:\\.\\d{1,3}){0,2}(?:\\.[x*n]){1,3})(?![\\w.])"}
+  - {name: ip-range, kind: ip_range, property: ip_ranges, pattern: "(?<![\\d.])(\\d{1,3}(?:\\.\\d{1,3}){3}\\s*(?:-|–|\\bto\\b|\\bbis\\b)\\s*(?:\\d{1,3}(?:\\.\\d{1,3}){3}|\\.?\\d{1,3}))(?![\\d./])"}
+  - {name: ipv4, kind: ip, property: ips, pattern: "(?<![\\d.])(\\d{1,3}(?:\\.\\d{1,3}){3})(?![\\d./])"}
+  - {name: mac, kind: mac, property: macs, type: mac, pattern: "(?<![0-9a-f:.-])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{4}\\.){2}[0-9a-f]{4})(?![0-9a-f:.-])"}
+  - {name: ipv6, kind: ip6, property: ips, pattern: "(?<![\\w:.])((?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:/\\d{1,3})?)(?![\\w:])"}
+  - {name: partial, kind: partial, property: partial_ips, pattern: "(?<![\\d.\\w])((?:\\.\\d{1,3}){1,3})(?![\\d.])"}
+  # VLAN 10 / VLANs 10,20,30-35 / Vl10 / VID 10  -> integers
+  - {name: vlan, kind: vlan, property: vlans, type: int_list, keep_in_name: true, pattern: "\\b(?:vlans?|vl(?=\\d)|vid)\\s*[:#-]?\\s*(\\d{1,4}(?![\\d.])(?:\\s*[,&-]\\s*\\d{1,4}(?![\\d.]))*)"}
+  # Cisco long and short forms (GigabitEthernet1/0/1, Gi1/0/1, GE1/2, Te1/1/1, Po10, Se0/0/0, Lo0, mgmt0, Eth1/1 ...),
+  # optionally with a member range: Gi3/0-1
+  - {name: interface, kind: interface, property: interfaces, pattern: "(?<![a-z0-9])((?:(?:ten|twentyfive|forty|hundred|fifty|twohundred|fourhundred|fivegig|twogig)?gig(?:abit)?e(?:thernet)?|fastethernet|ethernet|port-?channel|bundle-ether|loopback|serial|tunnel|management|mgmt|gig?|ge|xge|ten?|twe|fa|eth?|hu|fo|po|lo|se|tu|be|nve|bdi)[ ]?\\d+(?:[/:]\\d+){0,4}(?:\\.\\d+)?(?:-\\d{1,2}(?![\\d/.]))?)(?![a-z0-9/])"}
+  # single-letter short forms need a slash to count: G0/1, F0/24, S0/0/0, E1/1, T1/1, G0/3.20, G3/0-1
+  - {name: interface-short, kind: interface, property: interfaces, pattern: "(?<![a-z0-9.])([gfset]\\d+(?:/\\d+){1,3}(?:\\.\\d+)?(?:-\\d{1,2}(?![\\d/.]))?)(?![a-z0-9/])"}
+  # Juniper / Linux / firewall style: ge-0/0/1, xe-0/0/0, ae0, eth0, ens192, port1, wan1
+  - {name: interface-other, kind: interface, property: interfaces, pattern: "(?<![a-z0-9])((?:ge|xe|et|fe|mge)-\\d+/\\d+/\\d+(?:\\.\\d+)?|(?:ae|irb|reth|bond|swp|ens|enp|eno|em|fxp|lag|vmnic|vmk|nic|port|wan|lan|dmz|igb|ixl?|bge|br)\\d+(?:[/.]\\d+)*|enp\\d+s\\d+(?:f\\d+)?|e\\d+[a-z])(?![a-z0-9/])"}
+  # bare port numbers such as 1/0/24 or 1/1 (HP/Aruba style) - only when the whole token is a port
+  - {name: port-number, kind: interface, property: interfaces, pattern: "(?<![\\w./-])(\\d{1,2}/\\d{1,2}(?:/\\d{1,3})?)(?![\\w./-])"}
+  # ---- routing
+  - {name: asn, kind: asn, property: asns, type: int, keep_in_name: true, pattern: "\\bASN?[\\s#:]*(\\d{1,10})\\b"}
+  - {name: vrf, kind: vrf, property: vrfs, keep_in_name: true, pattern: "\\bvrf[\\s:=-]+([A-Za-z0-9_.-]+)"}
+  - {name: cost, kind: cost, property: costs, type: int, pattern: "\\b(?:cost|metric)\\s*[:=]?\\s*(\\d{1,6})\\b"}
+  - {name: protocol, kind: protocol, property: protocols, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(ospfv?3?|e?i?bgp|eigrp|is-?is|ripv?2?|mpls|ldp|vxlan|evpn|hsrp|vrrp|glbp|lacp|pagp|rstp|mstp?|pvst\\+?|vpc|mlag|vss|ipsec|ikev[12]|gre|dmvpn|sd-?wan|nat|pat|dot1q|802\\.1q|qinq|etherchannel)(?![\\w-])"}
+  # ---- firewalling: tcp/443, udp 53, tcp 8000-8100, named services, rule actions, interface roles
+  - {name: service, kind: service, property: services, type: service, pattern: "(?<![\\w-])((?:tcp|udp|sctp)\\s*[/: ]\\s*\\d{1,5}(?:\\s*[-,]\\s*\\d{1,5})*|icmp(?:v6)?|(?:ip\\s+)?any)(?![\\w-])"}
+  - {name: service-name, kind: service, property: services, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(https?|ssh|telnet|s?ftps?|smtps?|imaps?|rdp|ldaps?|snmp|syslog|ntp|dns|radius|tacacs\\+?|mssql|mysql|postgres(?:ql)?|smb|cifs|nfs|kerberos|sip|iscsi)(?![\\w-])"}
+  - {name: action, kind: action, property: actions, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(permit|allow(?:ed)?|deny|denied|block(?:ed)?|drop|reject)(?![\\w-])"}
+  # "black" / "red" (schwarz / rot) at a link end of a crypto gateway: which side that interface is on
+  - {name: crypto-side, kind: side, property: sides, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(black|schwarz(?:e[rsnm]?)?|blk|red|rot(?:e[rsnm]?)?|plaintext|klartext|ciphertext|chiffrat)(?![\\w-])"}
+  - {name: nameif, kind: nameif, property: nameifs, type: lower, keep_in_name: true, pattern: "^\\s*(inside|outside|dmz\\d*|trust|untrust|external|internal)\\s*(?:\\(?(?:sec(?:urity)?[- ]?level\\s*)?\\d{1,3}\\)?)?\\s*$"}
+  # ---- switching / cabling
+  - {name: mode, kind: mode, property: modes, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(trunk|access|native|tagged|untagged)(?![\\w-])"}
+  - {name: speed, kind: speed, property: speed_mbps, type: speed, pattern: "(?<![\\w.])((?:\\d+\\s?x\\s?)?\\d+(?:\\.\\d+)?\\s?(?:[gmk]b(?:ps|it/s|e)?|[gmk]bit|gige|[gm]|ge))(?![\\w/])"}
+  - {name: medium, kind: medium, property: media, type: lower, keep_in_name: true, pattern: "(?<![\\w-])(fib(?:er|re)|lwl|copper|kupfer|smf|mmf|om[1-5]|os[12]|dac|twinax|cat\\.?\\s?[5-8][ae]?|utp|dwdm|microwave|lte|5g|dsl|wi-?fi|wireless)(?![\\w-])"}
+  # ---- hardware
+  - {name: vendor, kind: vendor, property: vendors, type: lower, pattern: "(?<![\\w-])(cisco|juniper|arista|fortinet|palo\\s?alto|check\\s?point|hpe|aruba|dell|huawei|mikrotik|ubiquiti|f5|vmware|extreme|brocade|meraki|sophos|netgear|zyxel|synology|qnap|lenovo|supermicro)(?![\\w-])"}
+  - {name: model, kind: model, property: models, keep_in_name: true, pattern: "(?<![\\w-])((?-i:WS-C\\d{4}\\w*(?:-[\\w-]+)?|C9[2-6]\\d{2}\\w*(?:-[\\w-]+)?|N\\dK-\\w+(?:-[\\w-]+)?|ISR\\s?\\d{4}\\w*|ASR\\s?\\d{3,4}\\w*|ASA\\s?55\\d{2}\\w*|FPR-?\\d{4}|CSR1000v|C8[23]\\d{2}\\w*|Catalyst\\s?\\d{4}\\w*|Nexus\\s?\\d{4}\\w*|EX\\d{4}\\w*(?:-[\\w-]+)?|QFX\\d{4}\\w*(?:-[\\w-]+)?|MX\\d{2,4}|SRX\\d{3,4}|DCS-\\d{4}\\w*(?:-[\\w-]+)?|FG-?\\d{2,4}[A-Z]?|FortiGate[- ]?\\d{2,4}[A-Z]?|PA-\\d{3,4}|BIG-IP\\s?\\w+|CCR\\d{4}\\w*(?:-[\\w+-]+)?|CRS\\d{3}\\w*(?:-[\\w+-]+)?|USW-[\\w-]+|UDM-?\\w*))(?![\\w-])"}
+
+# ---------------------------------------------------------------------------------------------
+# NAMED FIELDS. "Key: value" lines in captions and Shape Data fields with these keys become typed
+# properties in the database (everything else in Shape Data is kept as sd_<key> text).
+# type: str (default) | int | float | bool | mac | ip. Address-type fields are parsed like any
+# other address (so "Mgmt: .5" is completed too) and keep the field name as their role.
+field_keys:
+  - {key: "^(host ?name|device ?name|network ?name|name|ger(ä|ae)tename)$", field: name}
+  - {key: "^(model|platform|pid|product ?(number|id|name)|hardware|ger(ä|ae)tetyp|typ)$", field: model}
+  - {key: "^(vendor|manufacturer|make|hersteller)$", field: vendor}
+  - {key: "^(s/?n|serial( ?(no\\.?|number|#))?|seriennummer)$", field: serial}
+  - {key: "^(os|ios|ios-?xe|nx-?os|junos|firmware|software|sw|version|sw ?version|os ?version)$", field: os_version}
+  - {key: "^(asset( ?(tag|number|no\\.?|id))?|inventory( ?(no\\.?|number))?|inventarnummer)$", field: asset_tag}
+  - {key: "^(part ?number|pn)$", field: part_number}
+  - {key: "^(loc(ation)?|site|standort)$", field: location}
+  - {key: "^(building|geb(ä|ae)ude)$", field: building}
+  - {key: "^(room|raum)$", field: room}
+  - {key: "^(rack|cabinet|schrank)$", field: rack}
+  - {key: "^(role|function|funktion)$", field: role}
+  - {key: "^(dept\\.?|department|abteilung)$", field: department}
+  - {key: "^(owner|contact|verantwortlich)$", field: owner}
+  - {key: "^(desc(ription)?|product ?description|comment|notes?|bemerkung)$", field: description}
+  - {key: "^(cpu|cpus|vcpu)$", field: cpu}
+  - {key: "^(ram|memory|arbeitsspeicher)$", field: memory}
+  - {key: "^(disk|storage|hdd|ssd)$", field: storage}
+  - {key: "^(as|asn|bgp ?as|local ?as)$", field: asn, type: int}
+  - {key: "^(vrf)$", field: vrf}
+  - {key: "^(mac|mac ?addr(ess)?)$", field: mac, type: mac}
+  - {key: "^(mgmt|management|oob|mgmt ?ip|management ?ip|admin ?ip|ilo|idrac|ipmi|bmc)$", field: mgmt_ip, type: ip}
+  - {key: "^(ip|ip ?addr(ess)?|ipv4|address|adresse|ip-adresse)$", field: ip, type: ip}
+  - {key: "^(lo(opback)?\\s?\\d*)$", field: loopback, type: ip}
+  - {key: "^(rid|router[- ]?id)$", field: router_id, type: ip}
+  - {key: "^(gw|gateway|default ?gw|dgw|default ?gateway)$", field: gateway, type: ip}
+  - {key: "^(mask|netmask|subnet ?mask|subnetzmaske)$", field: netmask, type: ip}
+  - {key: "^(dns|dns ?server|nameserver)$", field: dns, type: ip}
+  - {key: "^(vip|virtual ?ip|hsrp|vrrp)$", field: vip, type: ip}
+
+# Port names are written in many ways; this maps each spelling to one canonical prefix so that
+# "GigabitEthernet1/0/1", "Gig1/0/1", "G1/0/1" and "Gi1/0/1" become the same interface.
+interfaces:
+  normalize: true
+  aliases:
+    Gi: [gigabitethernet, gige, gig, gi, g, ge]
+    Te: [tengigabitethernet, tengige, tengig, ten, te, t, xge]
+    Twe: [twentyfivegige, twentyfivegigabitethernet, twe]
+    Fo: [fortygigabitethernet, fortygige, fo]
+    Hu: [hundredgige, hundredgigabitethernet, hu]
+    Fa: [fastethernet, fa, f]
+    Eth: [ethernet, eth, et, e]
+    Po: [port-channel, portchannel, po]
+    Lo: [loopback, lo]
+    Se: [serial, se, s]
+    Tu: [tunnel, tu]
+    mgmt: [management, mgmt]
+    BE: [bundle-ether, be]
+
+naming:
+  hostname_pattern: "^[A-Za-z][A-Za-z0-9_.-]{1,62}$"
+  # a line consisting of one of these words plus an address ("inside 10.0.0.1", "Mgmt .5") gives the
+  # address that role; the word is not taken for a host name
+  address_labels: "(inside|outside|dmz\\d*|mgmt|management|oob|loopback|lo\\d*|vip|hsrp|vrrp|wan|lan|uplink|downlink|primary|secondary|ilo|idrac|ipmi|bmc|nat|public|private|vmotion|storage|iscsi|backup|heartbeat|cluster|trust|untrust|guest|internal|external|svi|ip|addr|address)"
+  strip: " \t-–:;,|/()[]"
+  # single words that say what something is, not what it is called (used only when another line can be the name)
+  kind_words: "(?i)(router|switch|firewall|server|gateway|kryptobox|cryptobox|kryptoger(ä|ae)t|encryptor|verschl(ü|ue)ssler|client|pc|laptop|notebook|drucker|printer|storage|cloud|internet|modem|access[- ]?point|load[- ]?balancer|proxy|hub|bridge)"
+
+merge:
+  devices: true
+  scope: global               # global | file | page
+  by_ip: true                 # also merge nameless/compatible devices sharing an IP
+  strip_domain: true          # sw1.corp.local == sw1
+  same_page: false            # two shapes with the same name on ONE page are different devices
+  # the same name on different pages / files, but the drawings contradict each other (different serial number,
+  # management address or loopback, the same port with two addresses, or simply another address under the name):
+  #   split = keep them as separate devices and report it      merge = join them anyway
+  on_conflict: split
+  # names too generic to mean "the same device"
+  ignore_names: "^(switch|router|firewall|server|pc|user|users|client|host|ap|printer|phone)[\\s_-]*\\d{0,2}$"
+  zones: true
+
+review:
+  confidence_below: 0.7
+  flag_unnamed: false         # devices without any name are normal; set true to list them
+
+legacy:                       # binary .vsd conversion, tried in this order
+  converters: [command, visio, libreoffice]
+  command: ""                 # e.g. 'myconv "{input}" "{output}"' producing .vsdx
+  soffice: soffice
+
+llm:
+  enabled: false
+  provider: command           # command | python | anthropic
+  command: ""                 # reads a JSON request on stdin, writes JSON on stdout
+  python: ""                  # "package.module:function"
+  model: ""                   # for provider anthropic; key in ANTHROPIC_API_KEY
+  max_items: 200
+  confidence: 0.7
+
+# ---------------------------------------------------------------------------------------------
+# Visualisation (review page) and what is stored for visualising the database later.
+# The ORIGINAL position of every device is always stored (x, y, width, height in inches from the
+# lower left corner of its page). The review page can additionally re-arrange the graph.
+visualization:
+  layout: original            # what the graph view opens with: original | force | hierarchical | weighted
+  hierarchy: topology         # levels of the hierarchical layout: topology (hops from the WAN / perimeter) | kind (tiers below)
+  # level per device type, 0 = top (also decides what counts as the top in "topology" mode). Stored as Device.tier in the database too,
+  # so a database viewer can build the same hierarchy. Types not listed take the level below their
+  # best connected neighbour.
+  tiers:
+    cloud: 0
+    internet: 0
+    autonomous_system: 0
+    modem: 1
+    vpn: 1
+    router: 1
+    firewall: 2
+    security_service: 2
+    crypto_gateway: 2
+    data_diode: 2
+    load_balancer: 3
+    controller: 3
+    switch: 4
+    wireless: 5
+    storage: 6
+    server: 6
+    collaboration: 6
+    phone: 6
+    printer: 6
+    iot: 6
+    client: 6
+  # weight-based layout: numeric link properties that may serve as weight, and what a high value means.
+  #   lower  = a small value pulls the two devices together (cost, latency, distance)
+  #   higher = a large value pulls them together (bandwidth, number of bundled lines)
+  # Any other numeric link property (also one added later, e.g. by --link-data) can be chosen in the page.
+  weights:
+    cost: lower
+    latency_ms: lower
+    delay_ms: lower
+    distance_km: lower
+    loss_pct: lower
+    utilization_pct: higher
+    speed_mbps: higher
+    lag_size: higher
+  weight: ""                  # property preselected for the weight-based layout ("" = first one found)
+
+# Measured or planned values per link from outside the drawing (latency, utilisation, provider ...).
+# CSV files with a header line; columns "a" and "b" hold device names (optionally "a_interface",
+# "b_interface" to pick one of several parallel links), every other column becomes a typed property
+# of the link. Same as the command line option --link-data.
+link_data: []
+
+# ---------------------------------------------------------------------------------------------
+# CONNECTION BUBBLES: small circles (or on-/off-page reference shapes) with the same content stand for a
+# link that was not drawn. Which shapes are bubbles is decided by the role rules "bubble" / "page-reference".
+references:
+  case_sensitive: true        # "a" and "A" are different bubbles
+  content: "^[A-Za-z0-9][A-Za-z0-9._/#+-]{0,5}$"     # what may stand inside a bubble
+  absorb_text: true           # an empty circle with a little text box laid over it is a bubble too
+  adjacent_reach_rel: 1.0     # a bubble without a line belongs to the device within this many bubble sizes
+  # where bubbles are matched:
+  #   auto   within the page first; a bubble that is alone on its page pairs with lone ones on other pages
+  #   page   never across pages      file   across all pages of a file      global   across files
+  scope: auto
+  # three or more bubbles with the same content:
+  #   mesh     a link between every two of the devices
+  #   star     links from the device that carries the most bubbles to each of the others (mesh if undecided)
+  #   segment  one shared Segment node that all of them connect to
+  multi: mesh
+
+# ---------------------------------------------------------------------------------------------
+# CRYPTO GATEWAYS (L2 / L3 encryptors such as a SINA box): one interface towards the open ("black") network,
+# up to three towards protected ("red") networks. For every link at such a device the side is stored
+# (a_side / b_side on the link, side on the Interface) and every device gets its security_domain.
+# The side is taken from, in this order: a word at the link end or on the link, the line colour, what is at the
+# other end (kinds in black_types, an area / network named red or black, another crypto gateway = black),
+# and finally by elimination from the port counts.
+crypto:
+  types: [crypto_gateway]
+  black_ports: 1
+  red_ports: 3
+  black_types: [cloud, internet, modem, autonomous_system]
+  sides:
+    black:
+      words: "\\b(black|schwarz\\w*|blk|untrusted|unsicher\\w*|ciphertext|\\bCT\\b|extern\\w*|outside|transport\\w*|transfernetz|wan|internet|public|network port)\\b"
+      colors: [black, gray, grey]
+    red:
+      words: "\\b(red|rot|rote[srnm]?|trusted|plaintext|\\bPT\\b|intern\\w*|inside|protected|gesch(ü|ue)tzt\\w*|secure|sicher\\w*|local port)\\b"
+      colors: [red]
+  layer:                      # stored as Device.crypto_layer
+    "2": "\\bL2\\b|layer[- ]?2|ethernet[- ]?(encrypt|verschl)|\\bL2[- ]?box"
+    "3": "\\bL3\\b|layer[- ]?3|\\bip[- ]?(encrypt|verschl)|ipsec|vpn|\\bL3[- ]?box"
+  propagate_domains: true     # red / black for everything that is wired to a red / black interface

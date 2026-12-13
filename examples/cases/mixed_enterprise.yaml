@@ -1,0 +1,23 @@
+# Case: one drawing mixes everything - stencil icons and plain boxes, complete and shortened addresses,
+# a colour-coded VLAN table, port-channels, reference bubbles (examples/diagrams/enterprise_lab.vsdx).
+#
+# Nearly all of it is handled by the defaults. This file only adds what no tool can know:
+# what the author's naming habits and private colour conventions mean.
+
+type_rules_prepend:
+  # plain rectangles without a stencil: the name tells what they are
+  - name: lab-clients-by-name
+    when: {role: node, has_master: false, text: '(?i)-(PC|RM)\b'}
+    set: {type: client}
+  - name: lab-servers-by-name
+    when: {role: node, has_master: false, text: '(?i)^(srv|server)[-_ ]?\d'}
+    set: {type: server}
+
+# Colour conventions that are NOT explained inside the drawing can be declared here.
+# (Colours used in a "VLAN 20 ... 10.1.20.0/24" table or next to a legend line are learned automatically.)
+# color_keys:
+#   - {color: '#00b050', on: text, set: {vlan: 99, cidr: 10.99.0.0/24}}
+#   - {color: '#ff0000', on: line, set: {type: storage, vlans: [40]}}
+
+context:
+  scope: file            # an address plan drawn on one page also applies to the other pages of the file

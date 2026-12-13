@@ -1,0 +1,27 @@
+# CASE: hand-drawn campus overview - stencil icons without text, building names as loose
+# captions next to rows/columns of access switches, layer captions ("Access", "Distribution"),
+# subnets written on links, rounded boxes holding end-user icons, servers hanging off a
+# "DMZ" / "Data Center" bar.
+# Tested on: a real Visio drawing (github.com/pondzod/homework, file_temp/network diagram.vsdx).
+
+role_rules_prepend:
+  # layer captions describe a tier, not a device
+  - {name: layer-caption, when: {has_master: false, text: "^(core|access|distribution|distubution|aggregation)$"}, set: {role: ignore}}
+
+type_rules_prepend:
+  - {name: access-switch, when: {role: node, master: "small hub"}, set: {type: access_switch}}
+  - {name: core-switch, when: {role: node, master: "atm/fastgb"}, set: {type: core_switch}}
+  - {name: user-area, when: {role: container, master: "round corner"}, set: {type: user_area}}
+
+edges:
+  segment_hub_types: [switch, access_switch, core_switch, wireless]
+
+link_rules:
+  - {name: dashed-is-redundant, when: {line_pattern: {gte: 2}}, set: {type: redundant}}
+
+labels:
+  # Captions here sit above-left of their switch. The tool learns that per page
+  # (learn_direction); to force it instead, set the weights yourself:
+  # learn_direction: false
+  # direction: {above: 1.0, below: 0.6, left: 0.8, right: 0.6, overlap: 1.0}
+  learn_direction: true

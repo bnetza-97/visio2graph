@@ -1,0 +1,35 @@
+# CASE: Cisco-style physical diagrams - links labelled with port names, devices often unnamed.
+# Tested on: examples/diagrams/cisco_ports.vsdx and on draw.io L2/STP diagrams generated from
+# real CDP/LLDP captures (netasservice/nettopo), converted to Visio by tests/drawio2vsdx.py.
+#
+# Most of this is default behaviour; the file shows the knobs that matter for this style.
+
+edges:
+  # "Gi1/0/1 - Gi0/1" written on a connector: first name = the end you meet first when reading
+  # (left-to-right, or top-to-bottom for vertical links). Use begin_end if your team always
+  # draws connectors from the upstream device, or none to keep both names on the link.
+  text_interface_order: reading
+
+labels:
+  # port labels sit close to their line; captions are not expected far away
+  max_distance_rel: 1.3
+  second_port_penalty: 0.2
+
+interfaces:
+  normalize: true          # GigabitEthernet0/1 = Gig0/1 = G0/1 -> Gi0/1 (one Interface node)
+
+review:
+  flag_unnamed: false      # nameless access switches are normal here
+
+# Spanning-tree annotations next to a port name ("Gi1/0/23 designated/forwarding"):
+# keep them as properties of that link end instead of free text.
+extractors_append:
+  - {name: stp-role, kind: stp, property: stp_roles, pattern: "\\b(root|designated|alternate|backup|disabled)(?=/)"}
+  - {name: stp-state, kind: stp, property: stp_states, pattern: "(?<=/)(forwarding|blocking|learning|listening|discarding)\\b"}
+
+# Third-party switches labelled with bare port numbers (1/1/1): on by default.
+# If your drawings use fractions or dates in free text, switch that pattern off:
+# disable_extractors: [port-number]
+
+link_rules:
+  - {name: dashed-is-standby, when: {line_pattern: {gte: 2}}, set: {type: standby}}

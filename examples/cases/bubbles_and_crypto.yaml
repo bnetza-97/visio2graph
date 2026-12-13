@@ -1,0 +1,27 @@
+# Case: uplinks are not drawn but marked with bubbles; crypto gateways separate red from black networks
+# (examples/diagrams/bubble_campus.vsdx, crypto_sites.vsdx).
+#
+# Everything below is already the default. The file shows the switches you are most likely to need.
+
+references:
+  case_sensitive: true        # "a" and "A" are different bubbles
+  scope: auto                 # pair up within a page first, lone bubbles across pages (page | file | global)
+  multi: mesh                 # three or more equal bubbles: mesh | star | segment
+  adjacent_reach_rel: 1.0     # how far (in bubble sizes) a bubble may sit from the device it belongs to
+
+# Bubbles drawn with another shape than a circle: say which stencil / shape they are.
+# role_rules_prepend:
+#   - {name: my-bubbles, when: {master: "connector dot|anschlusspunkt"}, set: {role: ref}}
+#   - {name: hexagon-bubbles, when: {has_master: false, text: "^[A-Z]\\d{1,2}$", rel_size: {lte: 0.8}}, set: {role: ref, needs_twin: true}}
+
+crypto:
+  types: [crypto_gateway]     # add your own device kinds here if they also have a red and a black side
+  black_ports: 1
+  red_ports: 3
+  # sides:                    # extend the words / colours your drawings use
+  #   red:   {words: "\\b(red|rot|intern|vs-nfd)\\b", colors: [red, orange]}
+  #   black: {words: "\\b(black|schwarz|extern|wan)\\b", colors: [black, grey, blue]}
+
+# Devices the defaults cannot know: your own products by name.
+# type_rules_prepend:
+#   - {name: my-encryptors, when: {role: node, text: "(?i)^kg[0-9]"}, set: {type: crypto_gateway}}

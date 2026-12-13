@@ -1,0 +1,14 @@
+# CASE: diagrams made of plain rectangles (no stencils at all), devices told apart only by
+# what is written in them - e.g. exports from discovery tools ("switch-1 / cisco WS-C6509").
+
+type_rules_prepend:
+  - {name: cat-model, when: {role: node, text: "WS-C\\d|C9[2-6]\\d\\d|N[2-9]K|nexus|catalyst"}, set: {type: switch, confidence: 0.85}}
+  - {name: rtr-model, when: {role: node, text: "ISR\\d|ASR\\d|C8[23]\\d\\d|\\b[1-4]\\d{3}\\b router"}, set: {type: router, confidence: 0.85}}
+  - {name: fw-model, when: {role: node, text: "ASA\\d|FPR\\d|PA-\\d|FortiGate|FG-\\d"}, set: {type: firewall, confidence: 0.85}}
+
+naming:
+  # the first line is the host name even if it looks like a plain word
+  hostname_pattern: "^[A-Za-z][A-Za-z0-9_.-]{1,62}$"
+
+review:
+  confidence_below: 0.6

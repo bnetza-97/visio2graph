@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>visio2graph review</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#f6f5f1; --panel:#fff; --ink:#1d2430; --mute:#6b7380; --line:#d9d6cd; --accent:#1f5fbf;
+          --warn:#c2410c; --ok:#15803d; --bus:#7c3aed; --link:#5c6673; --flow:#b4237a;
+          --red:#d21f1f; --blk:#1d2430; --c1:#257de0; --c2:#f47230; --c3:#00b894; --c4:#f2a600; --c5:#ee7fac; --c7:#6a4ce2; --c0:#8a9099; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --panel:#1c2027; --ink:#e7e9ee; --mute:#98a1ae; --line:#2e343e; --accent:#6ea8ff;
+            --warn:#fb923c; --ok:#4ade80; --bus:#a78bfa; --link:#9aa3b0; --flow:#f472b6;
+            --red:#ff6b6b; --blk:#e7e9ee; --c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05; --c5:#e24d8b; --c7:#9887ef; --c0:#7d8590; } }
+  * { box-sizing: border-box; } [hidden] { display:none !important; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink);
+         display:flex; flex-direction:column; height:100vh; height:100dvh; }
+  header { display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center; padding:8px 12px; background:var(--panel);
+           border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0 4px 0 0; letter-spacing:.02em; }
+  select, button, input, textarea { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:6px;
+           padding:5px 8px; max-width:100%; }
+  button { cursor:pointer; } button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.linkish { border:0; background:none; color:var(--accent); padding:0; text-decoration:underline; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; background:var(--bg); padding:5px 12px; color:var(--mute); }
+  .seg button.on { background:var(--accent); color:#fff; }
+  #q { width:210px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; }
+  .chip { font-size:12px; color:var(--mute); border:1px solid var(--line); border-radius:999px; padding:2px 8px; white-space:nowrap; }
+  .chip b { color:var(--ink); font-variant-numeric:tabular-nums; }
+  main { flex:1; display:flex; min-height:0; }
+  #canvas { flex:1; min-width:0; position:relative; background:var(--panel); display:flex; flex-direction:column; }
+  #gbar { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); font-size:13px; }
+  #gbar label { color:var(--mute); display:inline-flex; gap:5px; align-items:center; } #gbar select { padding:3px 6px; }
+  #gbar[hidden] { display:none; }
+  #svgwrap { flex:1; min-height:0; position:relative; }
+  #svgwrap svg { width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+  aside { width:400px; max-width:46vw; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; }
+  .tabs { display:flex; border-bottom:1px solid var(--line); }
+  .tabs button { flex:1; border:0; border-radius:0; background:none; padding:9px 4px; color:var(--mute); border-bottom:2px solid transparent; }
+  .tabs button.on { color:var(--ink); border-bottom-color:var(--accent); }
+  .pane { flex:1; overflow:auto; padding:12px; display:none; } .pane.on { display:block; }
+  @media (max-width: 820px) { main { flex-direction:column; } aside { width:auto; max-width:none; border-left:0;
+           border-top:1px solid var(--line); height:48vh; } #q { width:140px; flex:1; } .chips { display:none; }
+           #gbar { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; } #gbar label { flex:none; } #gNote { display:none; } .legend { display:none; } }
+  dl { display:grid; grid-template-columns:auto 1fr; gap:3px 10px; margin:0 0 10px; }
+  dt { color:var(--mute); } dd { margin:0; overflow-wrap:anywhere; }
+  h4 { margin:14px 0 6px; font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); font-weight:600; }
+  .ty { font-size:10.5px; color:var(--mute); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-left:4px; white-space:nowrap; }
+  .item { padding:7px 8px; border:1px solid var(--line); border-radius:6px; margin-bottom:6px; cursor:pointer; }
+  .item:hover { border-color:var(--accent); } .item small { color:var(--mute); display:block; }
+  .sev-warn { border-left:3px solid var(--warn); } .sev-info { border-left:3px solid var(--line); }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; } th, td { text-align:left; padding:4px 6px;
+           border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:break-word; } th { color:var(--mute); font-weight:500; white-space:nowrap; }
+  td.num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:var(--bg); }
+  .sw { display:inline-block; width:11px; height:11px; border-radius:3px; border:1px solid var(--line); vertical-align:-1px; margin-right:5px; }
+  form.edit { border-top:1px solid var(--line); margin-top:10px; padding-top:10px; display:grid; grid-template-columns:auto 1fr; gap:6px 10px; align-items:center; }
+  form.edit input, form.edit select, form.edit textarea { min-width:0; width:100%; }
+  form.edit .row { grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; } form.edit label.row { flex-wrap:nowrap; align-items:flex-start; }
+  .hint { color:var(--mute); font-size:12px; } .msg { color:var(--warn); }
+  svg text { font-family:system-ui, sans-serif; pointer-events:none; fill:var(--ink); }
+  svg text.m { fill:var(--mute); } svg text.halo { paint-order:stroke; stroke:var(--panel); stroke-width:3.5px; stroke-linejoin:round; }
+  .u, .n, .e { cursor:pointer; } .dim { opacity:.18; }
+  .u.sel > :not(text):not(.hit):not(.tag) { stroke:#e11d48 !important; stroke-width:4 !important; }
+  .n.sel > .body { stroke:#e11d48 !important; stroke-width:4 !important; } .e.sel > .ln { stroke:#e11d48 !important; }
+  .n.hit > .body { stroke-width:4; }
+  .legend { position:absolute; left:8px; bottom:8px; font-size:11px; color:var(--mute); background:var(--panel);
+            border:1px solid var(--line); border-radius:6px; padding:4px 8px; display:flex; gap:4px 10px; flex-wrap:wrap; max-width:calc(100% - 16px); pointer-events:none; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .legend i.ln { height:0; width:16px; border-top:2.5px solid; border-radius:0; vertical-align:3px; }
+  .u.hl > :not(text):not(.hit):not(.tag) { stroke:var(--flow) !important; stroke-width:4.5 !important; }
+  details { border:1px solid var(--line); border-radius:6px; margin:0 0 8px; padding:0 10px; } details[open] { padding-bottom:8px; }
+  summary { cursor:pointer; padding:7px 0; font-weight:600; } summary small { font-weight:400; color:var(--mute); }
+  .set { display:grid; grid-template-columns:1fr auto; gap:4px 10px; align-items:center; padding:5px 0; border-top:1px solid var(--line); }
+  .set .hint { grid-column:1 / -1; } .set.mine > span:first-child { font-weight:600; } .set select, .set input[type=number] { max-width:190px; }
+  .mk { display:grid; grid-template-columns:auto 1fr; gap:6px 10px; align-items:center; } .mk input, .mk select { min-width:0; width:100%; } .mk .row { grid-column:1 / -1; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  #toast { position:fixed; left:50%; transform:translateX(-50%); bottom:14px; max-width:min(560px, 92vw); background:var(--warn); color:#fff; padding:9px 14px;
+           border-radius:8px; z-index:20; display:none; box-shadow:0 3px 12px rgba(0,0,0,.3); cursor:pointer; }
+  #hlchip { display:none; cursor:pointer; border-color:var(--flow); color:var(--ink); }
+  textarea.yaml { width:100%; min-height:220px; font:12px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+  code { font:12px ui-monospace, Menlo, Consolas, monospace; overflow-wrap:anywhere; }
+  #tip { position:absolute; pointer-events:none; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:5px 8px;
+         font-size:12px; max-width:280px; box-shadow:0 2px 8px rgba(0,0,0,.18); display:none; z-index:5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>visio2graph</h1>
+  <div class="seg" id="mode" role="tablist" aria-label="View"><button data-m="draw" class="on">Drawing</button><button data-m="graph">Graph</button></div>
+  <select id="page" aria-label="Page"></select>
+  <input id="q" type="search" placeholder="Search name, address, port, VLAN…" aria-label="Search">
+  <label class="hint" id="ignWrap"><input type="checkbox" id="showIgnored"> show ignored</label>
+  <button id="rerun" class="primary" hidden>Re-run rules</button>
+  <span id="busy" class="hint"></span><span id="hlchip" class="chip" title="click to clear"></span>
+  <div class="chips" id="chips"></div>
+</header>
+<main>
+  <div id="canvas">
+    <div id="gbar" hidden>
+      <label>Layout <select id="gLayout"><option value="original">as drawn</option><option value="force">force-based</option>
+        <option value="hierarchical">hierarchical</option><option value="weighted">weight-based</option></select></label>
+      <label id="gWeightWrap" hidden>by <select id="gWeight"></select>
+        <select id="gDir" aria-label="Meaning of the weight"><option value="lower">low value = close</option><option value="higher">high value = close</option></select></label>
+      <label id="gHierWrap" hidden>levels <select id="gHier"><option value="topology">top-down from WAN / core</option><option value="kind">by kind of device</option></select></label>
+      <label>Show <select id="gScope"><option value="page">this page</option><option value="all">all pages and files</option></select></label>
+      <label>Labels <select id="gLabels"><option value="ports">ports</option><option value="addresses">addresses</option><option value="weight">weight</option><option value="none">names only</option></select></label>
+      <label><input type="checkbox" id="gAreas" checked> areas</label>
+      <label><input type="checkbox" id="gFlows" checked> flows</label>
+      <button id="gReset" title="Forget moved nodes and compute the layout again">Reset</button>
+      <span class="hint" id="gNote"></span>
+    </div>
+    <div id="svgwrap"><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="legend" id="legend"></div><div id="tip"></div></div>
+  </div>
+  <aside>
+    <div class="tabs"><button data-t="sel" class="on">Selection</button><button data-t="rev">Review</button><button data-t="data">Data</button><button data-t="ctx">Context</button><button data-t="rules">Rules</button></div>
+    <div class="pane on" id="p-sel"></div>
+    <div class="pane" id="p-rev"></div>
+    <div class="pane" id="p-data"></div>
+    <div class="pane" id="p-ctx"></div>
+    <div class="pane" id="p-rules"></div>
+  </aside>
+</main>
+<div id="toast" role="alert"></div>
+<script>
+/*__DATA__*/
+const LIVE = !window.DATA;
+let S = window.DATA || null, G = null, cur = 0, mode = 'draw', sel = null, picking = false, view = null, q = '';
+let GO = null, posCache = {}, GM = null, GP = null, dataKind = 'Device';
+const $ = id => document.getElementById(id), K = 100;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pagesFlat = () => S.docs.flatMap(d => d.pages.map(p => ({doc: d, page: p})));
+const pageKey = pp => `${pp.doc.name}#${pp.page.name}`;
+let UIDX = {};
+const HINT = '<p class="hint">Click a shape, device or link to see how it was interpreted and what is stored for it. Drag to pan, scroll or pinch to zoom.</p>';
+
+// device families: colour + letter code (identity is never colour alone)
+const FAM = {router:['R','--c1','router'], firewall:['FW','--c2','firewall / security'], security_service:['FW','--c2','firewall / security'], vpn:['FW','--c2','firewall / security'],
+  load_balancer:['LB','--c2','firewall / security'], switch:['SW','--c3','switch'], wireless:['AP','--c4','wireless'],
+  client:['PC','--c5','endpoint'], phone:['PH','--c5','endpoint'], printer:['PR','--c5','endpoint'], iot:['IoT','--c5','endpoint'], collaboration:['UC','--c5','endpoint'],
+  server:['SRV','--c7','server / service'], storage:['STO','--c7','server / service'], controller:['CTL','--c7','server / service'],
+  crypto_gateway:['CR','--c2','crypto gateway'], data_diode:['DD','--c2','crypto gateway'], monitoring:['MON','--c7','server / service'], power:['PWR','--c0','other'],
+  cloud:['☁','--c0','cloud / WAN'], internet:['☁','--c0','cloud / WAN'], modem:['M','--c0','cloud / WAN'], autonomous_system:['AS','--c0','cloud / WAN']};
+const FAMKEYS = Object.keys(FAM).sort((a, b) => b.length - a.length);
+const fam = t => FAM[t] || FAM[FAMKEYS.find(k => String(t || '').includes(k))] || ['?', '--c0', 'other'];      // own kinds: 'core_switch' -> switch
+
+async function api(path, body) {
+  $('busy').textContent = 'working…';
+  try { const r = await fetch(path, body ? {method:'POST', headers:{'content-type':'application/json', 'X-V2G-Token': window.TOKEN || ''}, body: JSON.stringify(body)} : {});
+        if (!r.ok) throw new Error(await r.text()); return await r.json(); }
+  catch (e) { toast(e.message); throw e; }
+  finally { $('busy').textContent = ''; }
+}
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', 9000); t.onclick = () => t.style.display = 'none'; }
+async function apply(path, body) { try { S = await api(path, body); init(); return true; } catch (e) { return false; } }      // change something on the server, show the new result
+let HL = null;                    // shapes to point out: {keys: Set, label}
+function highlight(keys, label) { HL = keys && keys.length ? {keys: new Set(keys), label} : null; const c = $('hlchip');
+  c.style.display = HL ? 'inline-block' : 'none'; c.textContent = HL ? `${label} ✕` : ''; c.onclick = () => highlight(null);
+  if (HL && mode === 'draw') { const pf = pagesFlat(); if (!pf[cur].page.units.some(u => HL.keys.has(u.key))) { const i = pf.findIndex(pp => pp.page.units.some(u => HL.keys.has(u.key))); if (i >= 0) { cur = i; $('page').value = i; view = null; renderCtx(); } } }
+  if (mode === 'draw') redraw(true); }
+async function load() { if (LIVE) S = await api('/api/state'); init(); }
+
+// ------------------------------------------------------------------ indexes over the result
+function prep() {
+  const g = S.graph; G = {by: {}, out: {}, inn: {}, unit2node: {}, unit2rel: {}, hay: {}};
+  g.nodes.forEach(n => { G.by[n.uid] = n; (n.props.sources || []).forEach(k => G.unit2node[k] = n); });
+  g.rels.forEach((r, i) => { r.i = i; ((G.out[r.type] ??= {})[r.a] ??= []).push(r); ((G.inn[r.type] ??= {})[r.b] ??= []).push(r);
+    if (r.props.source && (r.type === 'CONNECTED_TO' || r.type === 'FLOW')) G.unit2rel[r.props.source] = r; });
+  UIDX = {}; pagesFlat().forEach((pp, i) => pp.page.units.forEach(u => UIDX[u.key] = {u, i}));
+}
+const out = (t, a) => (G.out[t] || {})[a] || [], inn = (t, b) => (G.inn[t] || {})[b] || [];
+const isLink = r => r.type === 'CONNECTED_TO' || r.type === 'FLOW' || (r.props && 'how_a' in r.props);      // also relationship types of your own link rules
+const nname = uid => { const n = G.by[uid]; return n ? (n.props.name || n.props.display || n.props.address || n.props.cidr || (n.label === 'Segment' ? 'shared segment' : uid)) : uid; };
+function addrRows(uid) {            // every address of a device with its port, VLAN, role and how it was completed
+  const rows = [], add = (r, port) => { const ip = G.by[r.b]; if (ip) rows.push({ip: ip.props, port, role: r.props.role || ip.props.role}); };
+  out('HAS_IP', uid).forEach(r => add(r, ''));
+  out('HAS_INTERFACE', uid).forEach(h => out('HAS_IP', h.b).forEach(r => add(r, G.by[h.b].props.name)));
+  return rows.sort((a, b) => (a.ip.address_int || 0) - (b.ip.address_int || 0));
+}
+function hay(n) {                   // searchable text of a graph node
+  if (G.hay[n.uid]) return G.hay[n.uid];
+  let s = JSON.stringify(n.props);
+  if (n.label === 'Device') s += out('HAS_INTERFACE', n.uid).map(r => G.by[r.b].props.name).join(' ') + ' ' + out('IN_ZONE', n.uid).map(r => nname(r.b)).join(' ');
+  return G.hay[n.uid] = s.toLowerCase();
+}
+const match = s => !q || s.toLowerCase().includes(q);
+
+function init() {
+  prep(); posCache = {};
+  const pf = pagesFlat(), viz = S.viz || {};
+  if (!GO) GO = {layout: viz.layout || 'original', hier: viz.hierarchy || 'topology', root: null, scope: 'page', weight: viz.weight || '', dir: 'lower', labels: 'ports', areas: true, flows: true};
+  $('page').innerHTML = pf.map((pp, i) => `<option value="${i}">${esc(pp.doc.name)} › ${esc(pp.page.name)}${pp.page.background ? ' (background)' : ''}</option>`).join('');
+  if (cur >= pf.length) cur = 0;
+  $('page').value = cur;
+  const st = S.stats, show = [['Device','devices'],['links','links'],['flows','flows'],['Interface','ports'],['IPAddress','addresses'],['Subnet','subnets'],['Vlan','VLANs'],['Zone','areas'],['review_items','to review']];
+  $('chips').innerHTML = show.filter(([k]) => st[k] || k === 'Device' || k === 'review_items').map(([k, l]) => `<span class="chip"><b>${st[k] || 0}</b> ${l}</span>`).join('');
+  $('rerun').hidden = !LIVE;
+  // numeric link properties that can serve as weight
+  const cand = {}; S.graph.rels.filter(isLink).forEach(r => Object.entries(r.props).forEach(([k, v]) => { if (typeof v === 'number' && !['confidence','line_pattern'].includes(k)) cand[k] = (cand[k] || 0) + 1; }));
+  const known = Object.keys(viz.weights || {}), names = [...new Set([...Object.keys(cand), ...known])].sort((a, b) => (cand[b] || 0) - (cand[a] || 0) || a.localeCompare(b));
+  $('gWeight').innerHTML = names.map(k => `<option value="${esc(k)}">${esc(k)}${cand[k] ? ` (${cand[k]} links)` : ' (no values yet)'}</option>`).join('');
+  if (!names.includes(GO.weight)) GO.weight = names.find(k => cand[k]) || names[0] || '';
+  GO.dir = (viz.weights || {})[GO.weight] || GO.dir;
+  if (HL) { const all = new Set(Object.keys(UIDX)); HL.keys = new Set([...HL.keys].filter(k => all.has(k))); if (!HL.keys.size) highlight(null); }
+  syncBar(); redraw(); renderReview(); renderData(); renderCtx(); renderSel(); renderRules();
+}
+function syncBar() {
+  $('gLayout').value = GO.layout; $('gScope').value = GO.scope; $('gWeight').value = GO.weight; $('gDir').value = GO.dir; $('gLabels').value = GO.labels;
+  $('gAreas').checked = GO.areas; $('gFlows').checked = GO.flows; $('gWeightWrap').hidden = GO.layout !== 'weighted'; $('gHierWrap').hidden = GO.layout !== 'hierarchical'; $('gHier').value = GO.hier;
+  $('gbar').hidden = mode !== 'graph'; $('ignWrap').hidden = mode !== 'draw';
+  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.m === mode));
+}
+function redraw(keepView) { if (!keepView) view = null; mode === 'draw' ? draw() : drawGraph(); }
+
+// ------------------------------------------------------------------ drawing view: the page as it was interpreted
+function unitHay(u) { return (u.text + ' ' + (u.name || '') + ' ' + u.type + ' ' + JSON.stringify(u.props) + JSON.stringify(u.fields || {}) + JSON.stringify(u.addrs || [])).toLowerCase(); }
+function endTag(en) { const a = (en.addrs || []).find(r => r.ip); return [(en.props.interfaces || [])[0], a ? a.ip : (en.props.ips || [])[0] || (en.props.partial_ips || [])[0], en.side ? '● ' + en.side : ''].filter(Boolean).join(' '); }
+function draw() {
+  const pf = pagesFlat(); if (!pf.length) { $('svg').innerHTML = ''; return; }
+  const {page} = pf[cur], H = page.height, idx = UIDX;
+  const X = x => x * K, Y = y => (H - y) * K;
+  const box = u => ({x: X(u.bbox[0]), y: Y(u.bbox[3]), w: Math.max(2, (u.bbox[2] - u.bbox[0]) * K), h: Math.max(2, (u.bbox[3] - u.bbox[1]) * K)});
+  const cen = u => [X((u.bbox[0] + u.bbox[2]) / 2), Y((u.bbox[1] + u.bbox[3]) / 2)];
+  const order = {container: 0, note: 1, ignore: 1, bus: 2, edge: 3, node: 4, ref: 4, label: 5};
+  const units = page.units.filter(u => u.role !== 'ignore' || $('showIgnored').checked).sort((a, b) => (order[a.role] ?? 9) - (order[b.role] ?? 9));
+  let o = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--flow)"/></marker></defs>
+    <rect x="0" y="0" width="${page.width * K}" height="${H * K}" fill="none" stroke="var(--line)" stroke-width="2"/>`;
+  for (const u of units) {
+    const b = box(u), warn = (u.review || []).some(r => r.severity === 'warn');
+    const cls = `u${sel && sel.t === 'u' && sel.id === u.key ? ' sel' : ''}${q && !unitHay(u).includes(q) ? ' dim' : ''}${HL ? (HL.keys.has(u.key) ? ' hl' : ' dim') : ''}`;
+    let g = '';
+    if (u.role === 'container') {
+      g = `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${u.fill || '#8899aa'}" fill-opacity=".18" stroke="var(--mute)" stroke-dasharray="8 5" stroke-width="1.5"/>
+           <text x="${b.x + 8}" y="${b.y + 20}" font-size="15" font-weight="600">${esc(u.name || u.type)}${u.props.cidrs ? ' · ' + esc(u.props.cidrs.join(', ')) : ''}</text>
+           <text class="m" x="${b.x + 8}" y="${b.y + 36}" font-size="11">${esc(u.type)}</text>`;
+    } else if (u.role === 'note') {
+      g = `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="var(--accent)" fill-opacity=".05" stroke="var(--accent)" stroke-dasharray="2 4" stroke-width="1.5"/>
+           <text x="${b.x + 8}" y="${b.y + 18}" font-size="12" font-weight="600">notes: ${esc(u.text.split('\n')[0].slice(0, 40))}</text>
+           <text class="m" x="${b.x + 8}" y="${b.y + 33}" font-size="11">read as context for the whole ${S.context_scope === 'page' ? 'page' : 'file'}</text>`;
+    } else if (u.role === 'node') {
+      const col = warn || u.type === 'unknown' ? 'var(--warn)' : `var(${fam(u.type)[1]})`, na = (u.addrs || []).length;
+      g = `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="${col}" fill-opacity=".14" stroke="${col}" stroke-width="2"/>
+           <text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 - 2}" font-size="13" font-weight="600" text-anchor="middle">${esc(u.name || '(unnamed)')}</text>
+           <text class="m" x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + 13}" font-size="11" text-anchor="middle">${esc(u.type)}${na ? ` · ${na} addr` : ''}</text>`;
+    } else if (u.role === 'ref') {
+      const c = cen(u), r = Math.max(b.w, b.h) / 2, lone = warn;
+      g = `<circle cx="${c[0]}" cy="${c[1]}" r="${r}" fill="var(--bus)" fill-opacity="${lone ? 0 : .2}" stroke="${lone ? 'var(--warn)' : 'var(--bus)'}" stroke-width="2.5"/>
+           <text x="${c[0]}" y="${c[1] + 4}" font-size="12" font-weight="700" text-anchor="middle">${esc(u.text.trim().slice(0, 6))}</text>`;
+    } else if (u.role === 'edge' || (u.role === 'bus' && u.path)) {
+      const pts = u.path.map(p => `${X(p[0])},${Y(p[1])}`).join(' ');
+      const dang = u.role === 'edge' && Object.values(u.ends).some(e => !e.key), flow = u.rel === 'FLOW', virt = u.key.endsWith('~stub');
+      const col = u.role === 'bus' ? 'var(--bus)' : dang ? 'var(--warn)' : flow ? 'var(--flow)' : 'var(--ok)';
+      const arrow = flow && u.directed ? (u.directed === 'a>b' ? 'marker-end="url(#ah)"' : 'marker-start="url(#ah)"') : '';
+      g = `<polyline class="hit" points="${pts}" fill="none" stroke="transparent" stroke-width="14"/>
+           <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${u.role === 'bus' ? 5 : u.lag ? 4.5 : virt ? 1.6 : 2.5}" ${virt ? 'stroke-dasharray="2 3"' : u.dash || flow ? 'stroke-dasharray="7 5"' : ''} ${arrow}/>`;
+      if (u.role === 'edge' && u.text.trim()) { const i0 = Math.floor((u.path.length - 1) / 2), i1 = Math.ceil((u.path.length - 1) / 2) || 1, mx = X((u.path[i0][0] + u.path[i1][0]) / 2), my = Y((u.path[i0][1] + u.path[i1][1]) / 2), tx = u.text.trim().split('\n')[0].slice(0, 30);
+        g += `<rect class="tag" x="${mx - tx.length * 3.1 - 3}" y="${my - 8}" width="${tx.length * 6.2 + 6}" height="15" rx="3" fill="var(--panel)" fill-opacity=".9"/><text x="${mx}" y="${my + 3.5}" font-size="10.5" text-anchor="middle">${esc(tx)}</text>`; }
+      for (const e of ['a', 'b']) { const p = e === 'a' ? u.path[0] : u.path[u.path.length - 1], en = u.ends[e];
+        const p2 = e === 'a' ? u.path[1] : u.path[u.path.length - 2], tag = endTag(en);
+        if (tag && p2) { const L = Math.hypot(p2[0] - p[0], p2[1] - p[1]) || 1, f = Math.min(0.45, 0.32 / L), tx = X(p[0] + (p2[0] - p[0]) * f), ty = Y(p[1] + (p2[1] - p[1]) * f);
+          g += `<rect class="tag" x="${tx - tag.length * 3.1 - 3}" y="${ty - 8}" width="${tag.length * 6.2 + 6}" height="15" rx="3" fill="var(--panel)" stroke="${col}" stroke-width=".8"/><text x="${tx}" y="${ty + 3.5}" font-size="10.5" text-anchor="middle">${esc(tag)}</text>`; }
+        if (!(flow && u.directed) && !virt) g += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5" fill="${en.key ? (en.how === 'glue' || en.how === 'override' ? col : 'var(--panel)') : 'var(--warn)'}" stroke="${col}" stroke-width="2"/>`; }
+    } else if (u.role === 'bus') {
+      g = `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="var(--bus)" fill-opacity=".35" stroke="var(--bus)" stroke-width="2"/>`;
+      for (const k of u.hub || []) { const t = idx[k]; if (t) { const c = cen(t.u), m = cen(u);
+        g += `<line x1="${m[0]}" y1="${m[1]}" x2="${c[0]}" y2="${c[1]}" stroke="var(--bus)" stroke-width="1.5" stroke-dasharray="3 4"/>`; } }
+    } else if (u.role === 'label') {
+      const c = cen(u); let link = '';
+      if (u.target && idx[u.target.key]) { const t = idx[u.target.key].u; let tp = cen(t);
+        if (t.path && u.target.end) { const p = u.target.end === 'a' ? t.path[0] : t.path[t.path.length - 1]; tp = [X(p[0]), Y(p[1])]; }
+        else if (t.path) { const p = t.path[Math.floor((t.path.length - 1) / 2)], p2 = t.path[Math.ceil((t.path.length - 1) / 2)]; tp = [X((p[0] + p2[0]) / 2), Y((p[1] + p2[1]) / 2)]; }
+        else if (t.role === 'container') tp = [c[0], Y(t.bbox[3]) + 4];
+        link = `<line x1="${c[0]}" y1="${c[1]}" x2="${tp[0]}" y2="${tp[1]}" stroke="#9aa1ab" stroke-width="1.2"/>`; }
+      const tc = u.text_color && !/^#(000000|ffffff)$/i.test(u.text_color) ? `<rect class="tag" x="${b.x}" y="${b.y}" width="4" height="${b.h}" fill="${esc(u.text_color)}"/>` : '';
+      g = `${link}<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="var(--panel)" fill-opacity=".85" stroke="${u.target ? '#9aa1ab' : 'var(--warn)'}" stroke-dasharray="3 3"/>${tc}
+           <text x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + 4}" font-size="11" text-anchor="middle">${esc(u.text.split('\n')[0].slice(0, 34))}</text>`;
+    } else {
+      g = `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="var(--line)" stroke-width="1"/>`;
+    }
+    o += `<g class="${cls}" data-key="${esc(u.key)}">${g}</g>`;
+  }
+  $('svg').innerHTML = o;
+  if (!view) view = {x: -20, y: -20, w: page.width * K + 40, h: H * K + 40};
+  setView();
+  $('legend').innerHTML = `<span><i style="background:var(--c1)"></i>device (colour = kind)</span><span><i style="background:var(--warn)"></i>needs review</span>
+    <span><i class="ln" style="border-color:var(--ok)"></i>link</span><span><i class="ln" style="border-color:var(--flow);border-top-style:dashed"></i>flow / rule</span>
+    <span><i style="background:var(--bus)"></i>shared segment, bubble (dotted = bubble beside a device)</span><span><i style="background:#9aa1ab"></i>text → what it belongs to</span><span>boxed text at a link end = port / address stored for that end</span>`;
+}
+function setView() { $('svg').setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); }
+function focusOn(cx, cy, w) { const W = Math.min(view ? view.w : w, w), r = $('svg').clientHeight / Math.max(1, $('svg').clientWidth) || .7; view = {x: cx - W / 2, y: cy - W * r / 2, w: W, h: W * r}; setView(); }
+
+// ------------------------------------------------------------------ graph view: the result, re-arrangeable
+function graphModel() {
+  const pf = pagesFlat(), pp = pf[cur], all = GO.scope === 'all', pk = pp ? pageKey(pp) : '';
+  const on = n => all || (n.props.pages || [n.props.page]).includes(pk);
+  const nodes = S.graph.nodes.filter(n => (n.label === 'Device' || n.label === 'Segment') && on(n)), set = new Set(nodes.map(n => n.uid));
+  const rels = S.graph.rels.filter(r => isLink(r) && (GO.flows || r.type !== 'FLOW') && r.a !== r.b && (all || !r.props.page || r.props.page === pk));
+  const linked = new Set(); rels.forEach(r => [r.a, r.b].forEach(u => { if (G.by[u] && G.by[u].label === 'Zone') linked.add(u); }));
+  let zones = S.graph.nodes.filter(n => n.label === 'Zone' && on(n)).map(z => ({z, members: inn('IN_ZONE', z.uid).map(r => r.a).filter(a => set.has(a))}));
+  // an area that is the end of a link: with devices inside, the link is drawn to its box; an empty one (e.g. "Users") becomes a node itself
+  zones.filter(x => linked.has(x.z.uid) && !x.members.length).forEach(x => { nodes.push(x.z); set.add(x.z.uid); });
+  zones = zones.filter(x => !set.has(x.z.uid)); const zset = new Set(zones.filter(x => x.members.length).map(x => x.z.uid));
+  const edges = rels.filter(r => set.has(r.a) && set.has(r.b)), zedges = rels.filter(r => (zset.has(r.a) || zset.has(r.b)) && (set.has(r.a) || zset.has(r.a)) && (set.has(r.b) || zset.has(r.b)));
+  const zm = Object.fromEntries(zones.map(x => [x.z.uid, x.members])), vedges = [];
+  zedges.forEach(r => { const za = zm[r.a], zb2 = zm[r.b]; if (za && set.has(r.b)) za.forEach(m => vedges.push({a: m, b: r.b})); else if (zb2 && set.has(r.a)) zb2.forEach(m => vedges.push({a: r.a, b: m})); });
+  return {nodes, edges, zedges, vedges, zones, pf, pp, all};
+}
+function pageOffsets(M) { const off = {}, cols = Math.ceil(Math.sqrt(M.pf.length)); let ox = 0, oy = 0, rowH = 0;
+  M.pf.forEach((pp, i) => { if (M.all && i && i % cols === 0) { ox = 0; oy += rowH + 250; rowH = 0; }
+    off[pageKey(pp)] = {ox, oy: M.all ? oy : 0, H: pp.page.height, uid: `page:${pp.doc.name}#${pp.page.index}`, name: pageKey(pp), W: pp.page.width};
+    if (M.all) { ox += pp.page.width * K + 250; rowH = Math.max(rowH, pp.page.height * K); } }); return off; }
+function originalPositions(M) {     // where the author put things (several pages are placed side by side)
+  const P = {}, off = M.off;
+  for (const n of M.nodes) {
+    const pk = M.all ? (n.props.pages || [n.props.page]).find(k => off[k]) : pageKey(M.pp), o = off[pk] || {ox: 0, oy: 0, H: 10};
+    const s = out('SHOWN_ON', n.uid).find(r => r.b === o.uid), p = s ? s.props : n.props;
+    P[n.uid] = [o.ox + (p.x ?? 1) * K, o.oy + (o.H - (p.y ?? 1)) * K];
+  }
+  return P;
+}
+function rng(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+function startFrom(M, init, side) { // normalise the drawing into a square: results stay recognisable and repeatable
+  const n = M.nodes.length, x = new Float64Array(n), y = new Float64Array(n); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  M.nodes.forEach(v => { const p = init[v.uid]; x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+  const sx = side / Math.max(1, x1 - x0), sy = side / Math.max(1, y1 - y0), r = rng(n);
+  M.nodes.forEach((v, i) => { const p = init[v.uid]; x[i] = (p[0] - x0) * sx + r() * 2; y[i] = (p[1] - y0) * sy + r() * 2; });
+  return [x, y];
+}
+function forceLayout(M, init, len) {      // Fruchterman-Reingold; with `len` every link has its own natural length
+  const N = M.nodes, n = N.length, ix = new Map(N.map((v, i) => [v.uid, i])), k = 150, side = Math.max(300, Math.sqrt(n) * k * 1.15);
+  const [x, y] = startFrom(M, init, side), dx = new Float64Array(n), dy = new Float64Array(n);
+  const E = M.edges.map((e, j) => [ix.get(e.a), ix.get(e.b), len ? len[j] : k]).concat(M.vedges.map(e => [ix.get(e.a), ix.get(e.b), 1.4 * k]));
+  const groups = M.zones.map(z => z.members.map(m => ix.get(m))).filter(m => m.length > 1);
+  const iters = n > 2500 ? 70 : n > 700 ? 140 : 300; let T = side / 6; const cool = Math.pow(0.02, 1 / iters);
+  const push = (i, j) => { let ex = x[i] - x[j], ey = y[i] - y[j], d2 = ex * ex + ey * ey; if (d2 < 0.01) { ex = (i - j) * 0.1 || 0.1; ey = 0.1; d2 = ex * ex + ey * ey; }
+    const f = k * k / d2; dx[i] += ex * f; dy[i] += ey * f; dx[j] -= ex * f; dy[j] -= ey * f; };
+  for (let it = 0; it < iters; it++) {
+    dx.fill(0); dy.fill(0);
+    if (n <= 700) { for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) push(i, j); }
+    else { const cell = 2.5 * k, grid = new Map();            // large graphs: only nearby nodes repel each other
+      for (let i = 0; i < n; i++) { const key = Math.floor(x[i] / cell) * 100003 + Math.floor(y[i] / cell); (grid.get(key) || grid.set(key, []).get(key)).push(i); }
+      for (let i = 0; i < n; i++) { const gx = Math.floor(x[i] / cell), gy = Math.floor(y[i] / cell);
+        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of grid.get((gx + a) * 100003 + gy + b) || []) if (j > i) push(i, j); } }
+    for (const [a, b, L] of E) { const ex = x[a] - x[b], ey = y[a] - y[b], d = Math.hypot(ex, ey) || 0.1, f = d * k * k / (L * L * L);
+      dx[a] -= ex * f; dy[a] -= ey * f; dx[b] += ex * f; dy[b] += ey * f; }
+    for (const m of groups) { let cx = 0, cy = 0; m.forEach(i => { cx += x[i]; cy += y[i]; }); cx /= m.length; cy /= m.length;
+      m.forEach(i => { dx[i] += (cx - x[i]) * 0.6; dy[i] += (cy - y[i]) * 0.6; }); }
+    let mx = 0, my = 0; for (let i = 0; i < n; i++) { mx += x[i]; my += y[i]; } mx /= n; my /= n;
+    for (let i = 0; i < n; i++) { dx[i] += (mx - x[i]) * 0.04; dy[i] += (my - y[i]) * 0.04; const d = Math.hypot(dx[i], dy[i]) || 1, s = Math.min(d, T) / d; x[i] += dx[i] * s; y[i] += dy[i] * s; }
+    T *= cool;
+  }
+  return Object.fromEntries(N.map((v, i) => [v.uid, [x[i], y[i]]]));
+}
+function linkLengths(M) {                 // weight property -> natural length of every link (and how "close" it is, 0..1)
+  const Lmin = 80, Lmax = 460, prop = GO.weight, vals = M.edges.map(e => typeof e.props[prop] === 'number' ? e.props[prop] : null);
+  const known = vals.filter(v => v != null); if (!known.length) return {len: M.edges.map(() => 200), close: M.edges.map(() => .5), have: 0};
+  const lo = Math.min(...known), hi = Math.max(...known), log = lo > 0 && hi / lo >= 20;
+  const t = v => hi === lo ? .5 : log ? Math.log(v / lo) / Math.log(hi / lo) : GO.dir === 'lower' ? v / hi : (v - lo) / (hi - lo);
+  // low = close: length proportional to the value (twice the latency = twice as far); wide ranges on a log scale
+  const one = v => GO.dir === 'lower' ? (log || hi === lo ? Lmin + t(v) * (Lmax - Lmin) : Math.max(Lmin, t(v) * Lmax)) : Lmax - t(v) * (Lmax - Lmin);
+  const ls = known.map(one).sort((a, b) => a - b), med = ls[Math.floor(ls.length / 2)];
+  const len = vals.map(v => v == null ? med : one(v));
+  return {len, close: len.map(l => 1 - (l - Lmin) / (Lmax - Lmin)), have: known.length, log};
+}
+function stressLayout(M, init, len) {     // distances on screen follow the weighted path lengths (stochastic gradient descent on stress)
+  const N = M.nodes, n = N.length, ix = new Map(N.map((v, i) => [v.uid, i]));
+  if (n > 1200 || n < 2) return forceLayout(M, init, len);
+  const adj = N.map(() => new Map());
+  M.edges.forEach((e, j) => { const a = ix.get(e.a), b = ix.get(e.b), l = len[j]; if (!(adj[a].get(b) <= l)) { adj[a].set(b, l); adj[b].set(a, l); } });
+  M.vedges.forEach(e => { const a = ix.get(e.a), b = ix.get(e.b); if (!adj[a].has(b)) { adj[a].set(b, 220); adj[b].set(a, 220); } });
+  const D = new Float64Array(n * n).fill(Infinity); let dmax = 0;
+  for (let s = 0; s < n; s++) { const dist = D.subarray(s * n, s * n + n), heap = [[0, s]]; dist[s] = 0;
+    while (heap.length) { let m = 0; for (let i = 1; i < heap.length; i++) if (heap[i][0] < heap[m][0]) m = i; const [d, u] = heap.splice(m, 1)[0]; if (d > dist[u]) continue;
+      for (const [v, l] of adj[u]) if (d + l < dist[v]) { dist[v] = d + l; heap.push([d + l, v]); } }
+    for (let i = 0; i < n; i++) if (dist[i] < Infinity && dist[i] > dmax) dmax = dist[i]; }
+  const far = (dmax || 300) * 1.25, I = [], J = [], Dd = []; let dmin = Infinity;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const d = D[i * n + j] < Infinity ? D[i * n + j] : far; I.push(i); J.push(j); Dd.push(d); if (d < dmin) dmin = d; }
+  const [x, y] = startFrom(M, init, Math.max(300, far)), m = I.length, ord = Array.from({length: m}, (_, i) => i), r = rng(m);
+  const iters = 40, emax = far * far * 1.5625, emin = 0.1 * dmin * dmin, lam = Math.log(emax / emin) / (iters - 1);
+  for (let it = 0; it < iters; it++) { const eta = emax * Math.exp(-lam * it);
+    for (let i = m - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)), t = ord[i]; ord[i] = ord[j]; ord[j] = t; }
+    for (const p of ord) { const a = I[p], b = J[p], d = Dd[p], mu = Math.min(1, eta / (d * d)); let ex = x[a] - x[b], ey = y[a] - y[b], mag = Math.hypot(ex, ey);
+      if (mag < 0.01) { ex = 0.1 + (a - b) * 0.01; ey = 0.1; mag = Math.hypot(ex, ey); }
+      const s = (mag - d) / 2 * mu / mag; x[a] -= ex * s; y[a] -= ey * s; x[b] += ex * s; y[b] += ey * s; } }
+  return Object.fromEntries(N.map((v, i) => [v.uid, [x[i], y[i]]]));
+}
+function hierLayout(M, init) {            // levels by kind of device (configurable), order inside a level by fewest crossings
+  const N = M.nodes, n = N.length, ix = new Map(N.map((v, i) => [v.uid, i])), nb = N.map(() => new Set());
+  M.edges.concat(M.vedges).forEach(e => { const a = ix.get(e.a), b = ix.get(e.b); nb[a].add(b); nb[b].add(a); });
+  const tier = N.map(v => v.label === 'Device' && typeof v.props.tier === 'number' ? v.props.tier : null);
+  let rank, sub = new Float64Array(n);
+  if (GO.hier === 'topology') {             // hops from the top: WAN / cloud if there is one, else the perimeter, else the busiest node
+    rank = N.map(() => null); const comp = new Int32Array(n).fill(-1); let nc = 0;
+    for (let s0 = 0; s0 < n; s0++) { if (comp[s0] >= 0) continue; const mem = [s0]; comp[s0] = nc; for (let h = 0; h < mem.length; h++) for (const v of nb[mem[h]]) if (comp[v] < 0) { comp[v] = nc; mem.push(v); }
+      nc++; const known = mem.filter(i => tier[i] != null), minT = known.length ? Math.min(...known.map(i => tier[i])) : 99;
+      let roots = GO.root != null && mem.includes(ix.get(GO.root)) ? [ix.get(GO.root)] : minT <= 2 ? known.filter(i => tier[i] === minT) : [mem.slice().sort((a, b) => nb[b].size - nb[a].size)[0]];
+      roots.forEach(r0 => rank[r0] = 0); const qu = [...roots];
+      while (qu.length) { const u = qu.shift(); for (const v of nb[u]) if (rank[v] == null) { rank[v] = rank[u] + 1; qu.push(v); } } }
+  } else {
+  rank = tier.slice();
+  for (let pass = 0, ch = true; ch && pass < n + 2; pass++) { ch = false;         // unknown kinds: just below the best connected neighbour
+    N.forEach((v, i) => { if (rank[i] != null) return; const rs = [...nb[i]].map(j => rank[j]).filter(r => r != null); if (rs.length) { rank[i] = Math.min(...rs) + (v.label === 'Segment' ? 0.5 : 1); ch = true; } }); }
+  const seen = new Set();                                                           // parts without any known kind: distance from the busiest node
+  [...N.keys()].filter(i => rank[i] == null).sort((a, b) => nb[b].size - nb[a].size).forEach(s => { if (seen.has(s) || rank[s] != null) return; rank[s] = 0; seen.add(s); const qu = [s];
+    while (qu.length) { const u = qu.shift(); for (const v of nb[u]) if (rank[v] == null) { rank[v] = rank[u] + 1; seen.add(v); qu.push(v); } } });
+  const tiers = [...new Set(rank)];                                                 // same kind chained (core - distribution - access): one level per hop
+  for (const t of tiers) { const grp = [...N.keys()].filter(i => rank[i] === t), inT = new Set(grp), dist = new Map();
+    let seeds = grp.filter(i => [...nb[i]].some(j => rank[j] < t));
+    const comp = new Map(); grp.forEach(s => { if (comp.has(s)) return; const qu = [s]; comp.set(s, s); while (qu.length) { const u = qu.shift(); for (const v of nb[u]) if (inT.has(v) && !comp.has(v)) { comp.set(v, s); qu.push(v); } } });
+    const seeded = new Set(seeds.map(s => comp.get(s)));
+    grp.forEach(i => { if (!seeded.has(comp.get(i)) && comp.get(i) === i) { const best = grp.filter(j => comp.get(j) === i).sort((a, b) => nb[b].size - nb[a].size)[0]; if (nb[best].size) seeds.push(best); } });
+    const qu = [...seeds]; seeds.forEach(s => dist.set(s, 0));
+    while (qu.length) { const u = qu.shift(); for (const v of nb[u]) if (inT.has(v) && !dist.has(v)) { dist.set(v, dist.get(u) + 1); qu.push(v); } }
+    const md = Math.max(0, ...dist.values()); grp.forEach(i => sub[i] = (dist.get(i) || 0) / (md + 1)); }
+  }
+  const deepest = Math.max(0, ...[...N.keys()].filter(i => nb[i].size).map(i => rank[i]));       // things without any link: one row at the bottom
+  N.forEach((v, i) => { if (!nb[i].size) { rank[i] = deepest + 1; sub[i] = 0; } });
+  const keyOf = i => Math.round((rank[i] + sub[i] * 0.999) * 1000), levels = [...new Set([...N.keys()].map(keyOf))].sort((a, b) => a - b);
+  const L = levels.map(() => []), lv = new Int32Array(n); N.forEach((v, i) => { lv[i] = levels.indexOf(keyOf(i)); L[lv[i]].push(i); });
+  const ox = N.map(v => init[v.uid][0]), posn = new Float64Array(n);
+  L.forEach(l => { l.sort((a, b) => ox[a] - ox[b]); l.forEach((i, p) => posn[i] = p); });
+  const sweep = (from, to, step) => { for (let li = from; li !== to; li += step) { const l = L[li];
+    const bc = l.map(i => { const ns = [...nb[i]].filter(j => (lv[j] - li) * step < 0); return ns.length ? ns.reduce((s, j) => s + posn[j], 0) / ns.length : posn[i]; });
+    const o = l.map((i, p) => [bc[p], p, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]); o.forEach(([, , i], p) => { l[p] = i; posn[i] = p; }); } };
+  for (let s = 0; s < 6; s++) { sweep(1, L.length, 1); sweep(L.length - 2, -1, -1); }
+  const sx = 150, sy = 170, per = 36, X = new Float64Array(n), Y = new Float64Array(n); let yy = 0;
+  L.forEach(l => { const rows = Math.ceil(l.length / per), w = Math.min(l.length, per);
+    l.forEach((i, p) => { X[i] = ((p % per) - (w - 1) / 2) * sx + (rows > 1 && Math.floor(p / per) % 2 ? sx / 2 : 0); Y[i] = yy + Math.floor(p / per) * 85; }); yy += sy + (rows - 1) * 85; });
+  for (let s = 0; s < 8; s++) L.forEach(l => { if (l.length > per) return;                 // pull every node towards its neighbours, keep order and spacing
+    const want = l.map(i => { const ns = [...nb[i]].filter(j => lv[j] !== lv[i]); return ns.length ? ns.reduce((a, j) => a + X[j], 0) / ns.length : X[i]; });
+    const got = want.slice(); for (let p = 1; p < l.length; p++) got[p] = Math.max(got[p], got[p - 1] + sx);
+    const back = want.slice(); for (let p = l.length - 2; p >= 0; p--) back[p] = Math.min(back[p], back[p + 1] - sx);
+    l.forEach((i, p) => X[i] = (got[p] + back[p]) / 2); for (let p = 1; p < l.length; p++) if (X[l[p]] < X[l[p - 1]] + sx) X[l[p]] = X[l[p - 1]] + sx; });
+  return Object.fromEntries(N.map((v, i) => [v.uid, [X[i], Y[i]]]));
+}
+function positions(M) {
+  const key = [GO.layout, GO.scope, GO.scope === 'all' ? '' : cur, GO.layout === 'weighted' ? GO.weight + GO.dir : GO.layout === 'hierarchical' ? GO.hier + (GO.root || '') : '', GO.flows, M.nodes.length, M.edges.length].join('|');
+  M.key = key; M.off = pageOffsets(M); M.W = GO.layout === 'weighted' || GO.labels === 'weight' ? linkLengths(M) : null;
+  if (posCache[key]) return posCache[key];
+  const init = originalPositions(M);
+  const P = !M.nodes.length || GO.layout === 'original' ? init : GO.layout === 'force' ? forceLayout(M, init) : GO.layout === 'hierarchical' ? hierLayout(M, init) : stressLayout(M, init, M.W.len);
+  return posCache[key] = P;
+}
+const unitOf = k => ({_ms: ' ms', _mbps: ' Mbit/s', _km: ' km', _pct: ' %'})[(k.match(/_(ms|mbps|km|pct)$/) || [''])[0]] || '';
+function drawGraph() {
+  const M = GM = graphModel(), P = GP = positions(M), R = 22;
+  if (!M.nodes.length) { $('svg').innerHTML = `<text x="20" y="40" font-size="16">No devices on this page.</text>`; view = view || {x: 0, y: 0, w: 600, h: 400}; setView(); $('legend').innerHTML = ''; $('gNote').textContent = ''; return; }
+  const hit = n => q && hay(n).includes(q), selN = sel && sel.t === 'n' ? sel.id : null, selR = sel && sel.t === 'r' ? sel.id : null;
+  let o = `<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--flow)"/></marker></defs>`;
+  M.boxes = []; const zb = {};
+  if (M.all && GO.layout === 'original') for (const f of Object.values(M.off)) { M.boxes.push([f.ox, f.oy, f.ox + f.W * K, f.oy + f.H * K]);
+    o += `<rect x="${f.ox}" y="${f.oy}" width="${f.W * K}" height="${f.H * K}" fill="none" stroke="var(--line)" stroke-width="2"/><text class="m" x="${f.ox + 8}" y="${f.oy - 10}" font-size="22">${esc(f.name)}</text>`; }
+  if (GO.areas) for (const {z, members} of M.zones) {            // areas: as drawn, or around their members
+    let x0, y0, x1, y1; const o2 = GO.layout === 'original' && M.off[z.props.page];
+    if (o2 && z.props.width) { x0 = o2.ox + (z.props.x - z.props.width / 2) * K; x1 = x0 + z.props.width * K; y0 = o2.oy + (o2.H - z.props.y - z.props.height / 2) * K; y1 = y0 + z.props.height * K; }
+    else if (members.length) { x0 = y0 = 1e9; x1 = y1 = -1e9; members.forEach(m => { const p = P[m]; x0 = Math.min(x0, p[0] - 60); x1 = Math.max(x1, p[0] + 60); y0 = Math.min(y0, p[1] - 50); y1 = Math.max(y1, p[1] + 62); }); }
+    else continue;
+    M.boxes.push([x0, y0, x1, y1]); zb[z.uid] = [x0, y0, x1, y1];
+    o += `<g class="n zone${selN === z.uid ? ' sel' : ''}" data-uid="${esc(z.uid)}"><rect class="body" x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" rx="10" fill="${esc(z.props.color || '#8899aa')}" fill-opacity=".13" stroke="var(--mute)" stroke-dasharray="8 5" stroke-width="1.2"/>
+          <text x="${x0 + 8}" y="${y0 + 16}" font-size="12" font-weight="600">${esc(z.props.name || z.props.type)}${z.props.cidrs && z.props.cidrs.length ? ' · ' + esc(z.props.cidrs.join(', ')) : ''}</text></g>`; }
+  for (const e of M.zedges) {                                    // links that end at an area box
+    const ctr = b => b && [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], ca = P[e.a] || ctr(zb[e.a]), cb = P[e.b] || ctr(zb[e.b]); if (!ca || !cb) continue;
+    const clip = (b, c, t) => { const dx = t[0] - c[0], dy = t[1] - c[1], k = Math.min(dx ? (b[2] - b[0]) / 2 / Math.abs(dx) : 9, dy ? (b[3] - b[1]) / 2 / Math.abs(dy) : 9); return k >= 1 ? c : [c[0] + dx * k, c[1] + dy * k]; };
+    const A = P[e.a] ? ca : clip(zb[e.a], ca, cb), B = P[e.b] ? cb : clip(zb[e.b], cb, ca), flow = e.type === 'FLOW';
+    o += `<g class="e${selR === e.i ? ' sel' : ''}" data-rel="${e.i}"><path class="hitl" d="M${A[0]},${A[1]}L${B[0]},${B[1]}" fill="none" stroke="transparent" stroke-width="14"/>
+          <path class="ln" d="M${A[0]},${A[1]}L${B[0]},${B[1]}" fill="none" stroke="${flow ? 'var(--flow)' : 'var(--link)'}" stroke-width="2.2" ${flow ? 'stroke-dasharray="7 5" marker-end="url(#ah)"' : ''}/>
+          <circle cx="${(P[e.a] ? B : A)[0]}" cy="${(P[e.a] ? B : A)[1]}" r="4.5" fill="var(--panel)" stroke="var(--link)" stroke-width="2"/></g>`; }
+  const par = {}; M.edges.forEach(e => { const k = e.a < e.b ? e.a + '|' + e.b : e.b + '|' + e.a; (par[k] ??= []).push(e); });
+  M.edges.forEach((e, j) => {
+    const k = e.a < e.b ? e.a + '|' + e.b : e.b + '|' + e.a, grp = par[k], gi = grp.indexOf(e), flip = e.a < e.b ? 1 : -1;
+    const a = P[e.a], b = P[e.b], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = -dy / L * flip, ny = dx / L * flip;
+    const flow = e.type === 'FLOW', bend = (gi - (grp.length - 1) / 2) * 26 + (flow && grp.length === 1 ? 22 : 0), cx = (a[0] + b[0]) / 2 + nx * bend, cy = (a[1] + b[1]) / 2 + ny * bend;
+    const at = t => [(1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * cx + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * cy + t * t * b[1]];
+    const tA = Math.min(0.5, (R + 2) / L), tB = 1 - Math.min(0.5, (R + (flow ? 7 : 2)) / L), s = at(tA), t = at(tB), p = e.props;
+    const sd = p.security_domain, col = flow ? 'var(--flow)' : sd === 'red' ? 'var(--red)' : sd === 'black' ? 'var(--blk)' : 'var(--link)', dash = flow ? '7 5' : p.type === 'tunnel' ? '9 5' : p.type === 'wireless' ? '2 5' : p.line_pattern ? '9 5' : '';
+    const w = M.W && GO.layout === 'weighted' ? 1.4 + 5 * M.W.close[j] : p.lag ? 4.5 : 2.2, dimE = q && !(hit(G.by[e.a]) || hit(G.by[e.b]));
+    let g = `<path class="hitl" d="M${s[0]},${s[1]}Q${cx},${cy} ${t[0]},${t[1]}" fill="none" stroke="transparent" stroke-width="14"/>
+             <path class="ln" d="M${s[0]},${s[1]}Q${cx},${cy} ${t[0]},${t[1]}" fill="none" stroke="${col}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ''} ${flow ? 'marker-end="url(#ah)"' : ''}/>`;
+    const lab = (txt, tt, sz = 10.5) => { if (!txt) return; const m = at(tt), wd = txt.length * sz * 0.58 + 6; g += `<rect x="${m[0] - wd / 2}" y="${m[1] - 8}" width="${wd}" height="15" rx="3" fill="var(--panel)" fill-opacity=".92"/><text x="${m[0]}" y="${m[1] + 3.5}" font-size="${sz}" text-anchor="middle">${esc(txt)}</text>`; };
+    const te = Math.min(0.36, (R + 34) / L);
+    if (flow) lab([(p.services || []).join(', '), p.action].filter(Boolean).join(' · '), 0.5);
+    else if (GO.labels === 'ports') { lab([p.a_interface, p.a_side].filter(Boolean).join(' · '), te); lab([p.b_interface, p.b_side].filter(Boolean).join(' · '), 1 - te); if (p.lag && gi === 0) lab(p.lag, 0.5); else if (p.via_reference && !p.a_interface && !p.b_interface) lab('○ ' + p.via_reference, 0.5); }
+    else if (GO.labels === 'addresses') { lab(p.a_ip, te); lab(p.b_ip, 1 - te); if (!p.a_ip && !p.b_ip) lab((p.cidrs || [])[0], 0.5); }
+    else if (GO.labels === 'weight' && typeof p[GO.weight] === 'number') lab(p[GO.weight] + unitOf(GO.weight), 0.5, 11);
+    o += `<g class="e${selR === e.i ? ' sel' : ''}${dimE ? ' dim' : ''}" data-rel="${e.i}">${g}</g>`;
+  });
+  for (const n of M.nodes) {
+    const p = P[n.uid], seg = n.label === 'Segment', area = n.label === 'Zone', f = fam(n.props.type), warn = !area && (n.props.needs_review || (!seg && n.props.type === 'unknown'));
+    const cls = `n${selN === n.uid ? ' sel' : ''}${q ? (hit(n) ? ' hit' : ' dim') : ''}`, col = seg ? 'var(--bus)' : `var(${f[1]})`;
+    let g = area ? `<rect class="body" x="${p[0] - 30}" y="${p[1] - R}" width="60" height="${2 * R}" rx="8" fill="${esc(n.props.color || '#8899aa')}" fill-opacity=".3" stroke="var(--mute)" stroke-dasharray="6 4" stroke-width="1.6"/><text class="m" x="${p[0]}" y="${p[1] + 4}" font-size="10.5" text-anchor="middle">area</text>`
+      : seg ? `<rect class="body" x="${p[0] - 11}" y="${p[1] - 11}" width="22" height="22" transform="rotate(45 ${p[0]} ${p[1]})" fill="var(--bus)" fill-opacity=".3" stroke="var(--bus)" stroke-width="2"/>`
+      : `<circle class="body" cx="${p[0]}" cy="${p[1]}" r="${R}" fill="var(--panel)" stroke="${col}" stroke-width="2.2"/><circle cx="${p[0]}" cy="${p[1]}" r="${R}" fill="${col}" fill-opacity=".2" stroke="none" pointer-events="none"/>
+         <text x="${p[0]}" y="${p[1] + 4.5}" font-size="${f[0].length > 2 ? 10.5 : 12.5}" font-weight="700" text-anchor="middle">${esc(f[0])}</text>`;
+    const dm = n.props.security_domain;
+    if (dm && !seg && !area) g += `<circle cx="${p[0]}" cy="${p[1]}" r="${R + 5}" fill="none" stroke="${dm === 'red' ? 'var(--red)' : dm === 'black' ? 'var(--blk)' : 'var(--warn)'}" stroke-width="2.5" ${dm === 'boundary' || dm === 'mixed' ? 'stroke-dasharray="5 4"' : ''} pointer-events="none"/>`;
+    if (warn) g += `<circle cx="${p[0] + R * .75}" cy="${p[1] - R * .75}" r="8" fill="var(--warn)"/><text x="${p[0] + R * .75}" y="${p[1] - R * .75 + 4}" font-size="11" font-weight="700" text-anchor="middle" style="fill:#fff">!</text>`;
+    const nm = n.props.name || n.props.display || (seg ? (n.props.reference ? 'bubble ' + n.props.reference : 'segment') : area ? n.props.type : '(unnamed)');
+    g += `<text class="halo" x="${p[0]}" y="${p[1] + R + 14}" font-size="12" font-weight="600" text-anchor="middle">${esc(nm)}</text>`;
+    if (GO.labels === 'addresses' && (n.props.ips || []).length) g += `<text class="m halo" x="${p[0]}" y="${p[1] + R + 27}" font-size="10.5" text-anchor="middle">${esc(n.props.ips.slice(0, 2).join(', '))}${n.props.ips.length > 2 ? ' +' + (n.props.ips.length - 2) : ''}</text>`;
+    o += `<g class="${cls}" data-uid="${esc(n.uid)}">${g}</g>`;
+  }
+  $('svg').innerHTML = o;
+  if (!view) fitGraph();
+  setView();
+  const fams = [...new Map(M.nodes.filter(n => n.label === 'Device').map(n => fam(n.props.type)).map(f => [f[2], f])).values()];
+  $('legend').innerHTML = fams.map(f => `<span><i style="background:var(${f[1]})"></i>${esc(f[0])} ${esc(f[2])}</span>`).join('') +
+    `<span><i class="ln" style="border-color:var(--link)"></i>link</span>` + (M.edges.some(e => e.props.lag) ? `<span><i class="ln" style="border-color:var(--link);border-top-width:5px"></i>port-channel</span>` : '') +
+    (M.edges.some(e => e.type === 'FLOW') ? `<span><i class="ln" style="border-color:var(--flow);border-top-style:dashed"></i>flow / rule →</span>` : '') +
+    (M.nodes.some(n => n.props.security_domain) ? `<span><i class="ln" style="border-color:var(--red)"></i>red (protected) side</span><span><i class="ln" style="border-color:var(--blk)"></i>black (open) side</span><span>dashed ring = crypto gateway / mixed</span>` : '') +
+    (M.nodes.some(n => n.label === 'Segment') ? `<span><i style="background:var(--bus)"></i>shared segment</span>` : '') + (M.nodes.some(n => n.label === 'Zone') || M.zedges.length ? `<span><i style="background:#8899aa"></i>area a link leads to</span>` : '') + `<span>drag a device to move it</span>`;
+  const W = M.W; $('gNote').textContent = GO.layout === 'weighted' ? (!GO.weight ? 'no numeric link property found' : !W.have ? `no link has "${GO.weight}" yet – add it under Selection, with --link-data, or in the database` :
+      `${W.have} of ${M.edges.length} links have ${GO.weight}${W.log ? ' (log scale)' : ''}; others use the median` + (M.nodes.length > 1200 ? ' · approximate for this size' : ''))
+    : GO.layout === 'hierarchical' ? (GO.hier === 'kind' ? 'levels by kind of device (config: visualization.tiers)' : GO.root ? `hops from ${nname(GO.root)}` : 'hops from the WAN / perimeter; select a device to put it on top') : GO.layout === 'original' ? 'positions as in the Visio file (stored in the database as x, y)' : '';
+}
+function fitGraph() { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; GM.nodes.forEach(n => { const p = GP[n.uid]; x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); });
+  (GM.boxes || []).forEach(b => { x0 = Math.min(x0, b[0] + 90); y0 = Math.min(y0, b[1] + 40); x1 = Math.max(x1, b[2] - 90); y1 = Math.max(y1, b[3] - 90); });
+  view = {x: x0 - 90, y: y0 - 70, w: Math.max(300, x1 - x0 + 180), h: Math.max(200, y1 - y0 + 190)}; }
+
+// ------------------------------------------------------------------ pan / zoom / select / drag (mouse, wheel, touch)
+(() => {
+  const svg = $('svg'), ptrs = new Map(); let moved = 0, lastDist = 0, drag = null, raf = 0;
+  const kpx = () => { const r = svg.getBoundingClientRect(); return Math.max(view.w / r.width, view.h / r.height); };
+  function zoom(f, cx, cy) { const r = svg.getBoundingClientRect(), k = kpx(), ox = (r.width * k - view.w) / 2, oy = (r.height * k - view.h) / 2;
+    const px = view.x - ox + (cx - r.left) * k, py = view.y - oy + (cy - r.top) * k; view.x = px - (px - view.x) * f; view.y = py - (py - view.y) * f; view.w *= f; view.h *= f; setView(); }
+  svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 0.87, e.clientX, e.clientY); }, {passive: false});
+  svg.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, e); moved = 0; lastDist = 0; hideTip();
+    const g = mode === 'graph' && ptrs.size === 1 && e.target.closest('.n:not(.zone)'); drag = g ? g.dataset.uid : null; });
+  svg.addEventListener('pointermove', e => {
+    if (!ptrs.has(e.pointerId)) { if (e.pointerType === 'mouse') tip(e); return; }
+    const prev = ptrs.get(e.pointerId); ptrs.set(e.pointerId, e);
+    if (ptrs.size === 1) { const k = kpx(), dx = e.clientX - prev.clientX, dy = e.clientY - prev.clientY; moved += Math.abs(dx) + Math.abs(dy);
+      if (drag && GP[drag]) { if (moved > 4) { GP[drag][0] += dx * k; GP[drag][1] += dy * k; if (!raf) raf = requestAnimationFrame(() => { raf = 0; drawGraph(); }); } }
+      else { view.x -= dx * k; view.y -= dy * k; setView(); } }
+    else if (ptrs.size === 2) { const [a, b] = [...ptrs.values()], d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      if (lastDist) zoom(lastDist / d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2); lastDist = d; moved = 99; drag = null; } });
+  const up = e => { ptrs.delete(e.pointerId); lastDist = 0; };
+  svg.addEventListener('pointerup', e => { up(e); const wasDrag = drag; drag = null; if (moved > 4) return;
+    const g = e.target.closest('.u, .n, .e'); if (!g) return;
+    if (picking && g.dataset.key) { const f = document.forms.edit; if (f && f[picking]) f[picking].value = g.dataset.key; picking = false; $('busy').textContent = ''; return; }
+    sel = g.dataset.key ? {t: 'u', id: g.dataset.key} : g.dataset.uid ? {t: 'n', id: g.dataset.uid} : {t: 'r', id: +g.dataset.rel};
+    redraw(true); renderSel(); tab('sel'); });
+  svg.addEventListener('pointercancel', up); svg.addEventListener('pointerleave', e => { up(e); hideTip(); });
+  function hideTip() { $('tip').style.display = 'none'; }
+  function tip(e) { const g = e.target.closest('.u, .n, .e'), el = $('tip'); if (!g) return hideTip(); let h = '';
+    if (g.dataset.key) { const u = (UIDX[g.dataset.key] || {}).u; if (!u) return hideTip(); h = `<b>${esc(u.name || u.text.split('\n')[0] || u.role)}</b> <span class="hint">${esc(u.role)}${u.type ? ' · ' + esc(u.type) : ''}</span>` + ((u.addrs || []).length ? `<br>${esc(u.addrs.map(a => a.ip || a.partial).slice(0, 4).join(', '))}` : ''); }
+    else if (g.dataset.uid) { const n = G.by[g.dataset.uid]; h = `<b>${esc(nname(n.uid))}</b> <span class="hint">${esc(n.props.type || n.label)}</span>` + ((n.props.ips || []).length ? `<br>${esc(n.props.ips.slice(0, 4).join(', '))}${n.props.ips.length > 4 ? ' …' : ''}` : '') + ((n.props.cidrs || []).length ? `<br>${esc(n.props.cidrs.slice(0, 3).join(', '))}` : ''); }
+    else { const r = S.graph.rels[+g.dataset.rel], p = r.props; h = `<b>${esc(nname(r.a))}</b> ${esc(p.a_interface || '')} ${r.type === 'FLOW' ? '→' : '—'} <b>${esc(nname(r.b))}</b> ${esc(p.b_interface || '')}<br><span class="hint">${esc([p.type, (p.services || []).join(', '), p.lag, p.speed_mbps ? p.speed_mbps + ' Mbit/s' : '', typeof p[GO.weight] === 'number' ? GO.weight + ' ' + p[GO.weight] : ''].filter(Boolean).join(' · '))}</span>`; }
+    const r = $('svgwrap').getBoundingClientRect(); el.innerHTML = h; el.style.display = 'block';
+    el.style.left = Math.min(r.width - 290, Math.max(4, e.clientX - r.left + 14)) + 'px'; el.style.top = Math.max(4, e.clientY - r.top + 14) + 'px'; }
+})();
+
+function tab(t) { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t)); }
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => tab(b.dataset.t));
+document.querySelectorAll('#mode button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+function setMode(m) { mode = m; syncBar(); redraw(); }
+$('page').onchange = e => { cur = +e.target.value; sel = null; redraw(); renderSel(); renderCtx(); };
+$('showIgnored').onchange = () => redraw(true);
+$('rerun').onclick = async () => { S = await api('/api/rerun', {}); init(); };
+$('q').oninput = e => { q = e.target.value.trim().toLowerCase(); redraw(true); renderData(); };
+$('gLayout').onchange = e => { GO.layout = e.target.value; syncBar(); redraw(); };
+$('gScope').onchange = e => { GO.scope = e.target.value; redraw(); };
+$('gWeight').onchange = e => { GO.weight = e.target.value; GO.dir = ((S.viz || {}).weights || {})[GO.weight] || GO.dir; syncBar(); redraw(); };
+$('gHier').onchange = e => { GO.hier = e.target.value; GO.root = null; redraw(); };
+$('gDir').onchange = e => { GO.dir = e.target.value; redraw(); };
+$('gLabels').onchange = e => { GO.labels = e.target.value; redraw(true); };
+$('gAreas').onchange = e => { GO.areas = e.target.checked; redraw(true); };
+$('gFlows').onchange = e => { GO.flows = e.target.checked; redraw(); };
+$('gReset').onclick = () => { if (GM) delete posCache[GM.key]; redraw(); };
+
+// ------------------------------------------------------------------ side panes
+const tyOf = v => Array.isArray(v) ? (v.length && v.every(x => typeof x === 'number') ? 'int list' : 'list') : typeof v === 'boolean' ? 'bool' : typeof v === 'number' ? (Number.isInteger(v) ? 'int' : 'float') : 'text';
+const val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v);
+const fmt = (o, skip = []) => Object.entries(o || {}).filter(([k, v]) => !skip.includes(k) && v != null && v !== '' && (!Array.isArray(v) || v.length))
+  .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(val(v))}<span class="ty">${tyOf(v)}</span></dd>`).join('');
+const HOW = {vlan: 'VLAN table', colour: 'colour key', link: 'subnet on the link', note: 'notes / address plan', area: 'surrounding area', 'area-name': 'area with that name', device: "device's own network", page: 'page-wide network', document: 'file-wide network'};
+const how = k => k ? (HOW[k] || k) : '';
+function addrTable(rows) {          // rows: {address, prefixlen, port, vlan, role, how, virtual, scope}
+  if (!rows.length) return '';
+  return `<div class="scroll"><table><tr><th>address</th><th>port</th><th>VLAN</th><th>role</th><th>completed from</th></tr>${rows.map(r =>
+    `<tr><td class="num">${esc(r.address)}${r.prefixlen != null ? '/' + r.prefixlen : ''}${r.virtual ? ' <span class="ty">virtual</span>' : ''}${r.scope && r.scope !== 'private' ? ` <span class="ty">${esc(r.scope)}</span>` : ''}</td><td>${esc(r.port || '')}</td><td class="num">${r.vlan ?? ''}</td><td>${esc(r.role || '')}</td><td>${esc(r.how || (r.partial ? 'not resolved' : 'written in full'))}</td></tr>`).join('')}</table></div>`;
+}
+const unitAddr = a => ({address: a.ip || a.partial, prefixlen: a.ip ? a.prefixlen : null, port: a.interface, vlan: a.vlan, role: a.label, how: how(a.rule), virtual: a.virtual, partial: !a.ip});
+const jump = (label, attr) => `<button type="button" class="linkish" ${attr}>${label}</button>`;
+
+function nodeHtml(n) {
+  const p = n.props; let h = '';
+  if (n.label === 'Device' || n.label === 'Segment') {
+    const rows = addrRows(n.uid).map(r => ({address: r.ip.address, prefixlen: r.ip.prefixlen, port: r.port, vlan: r.ip.vlan, role: r.role, how: how(r.ip.derived_by), virtual: r.ip.virtual, scope: r.ip.scope}));
+    const ifs = out('HAS_INTERFACE', n.uid).map(r => G.by[r.b]);
+    const zones = out('IN_ZONE', n.uid).map(r => nname(r.b)), vl = out('HAS_VLAN', n.uid).map(r => G.by[r.b].props.id).sort((a, b) => a - b);
+    h += `<dl><dt>${n.label === 'Device' ? 'device' : 'segment'}</dt><dd><b>${esc(nname(n.uid))}</b> · ${esc(p.type || '')}</dd>${zones.length ? `<dt>inside</dt><dd>${esc(zones.join(', '))}</dd>` : ''}${vl.length ? `<dt>VLANs</dt><dd>${vl.join(', ')}<span class="ty">int list</span></dd>` : ''}
+      ${fmt(p, ['name', 'display', 'type', 'sources', 'pages', 'page', 'ips', 'interfaces', 'masters', 'x', 'y', 'width', 'height', 'needs_review'])}
+      <dt>position</dt><dd>x ${p.x}, y ${p.y} in <span class="hint">${esc(p.page || '')}</span><span class="ty">float</span></dd><dt>stencil</dt><dd>${esc((p.masters || []).join(', ')) || '— (drawn by hand)'}</dd></dl>`;
+    if (rows.length) h += `<h4>Addresses</h4>` + addrTable(rows);
+    if (ifs.length) h += `<h4>Ports</h4><div class="scroll"><table><tr><th>port</th><th>kind</th><th>speed</th><th>VLAN</th><th>details</th><th>connected to</th></tr>${ifs.map(i => { const ip = i.props;
+        const peer = [...out('LINKED_TO', i.uid).map(r => r.b), ...inn('LINKED_TO', i.uid).map(r => r.a)].map(u => `${G.by[u].props.device} ${G.by[u].props.name}`);
+        const more = [out('MEMBER_OF', i.uid).map(r => 'member of ' + G.by[r.b].props.name)[0], out('SUBINTERFACE_OF', i.uid).map(r => 'on ' + G.by[r.b].props.name)[0], inn('MEMBER_OF', i.uid).length ? 'bundle of ' + inn('MEMBER_OF', i.uid).map(r => G.by[r.a].props.name).join(', ') : '', ip.zone ? 'zone ' + ip.zone : ''].filter(Boolean);
+        return `<tr><td>${esc(ip.name)}</td><td>${esc(ip.kind || '')}</td><td class="num">${ip.speed_mbps ? ip.speed_mbps >= 1000 ? ip.speed_mbps / 1000 + ' G' : ip.speed_mbps + ' M' : ''}</td><td class="num">${ip.vlan ?? ''}</td><td>${esc(more.join('; '))}</td><td>${esc(peer.join(', '))}</td></tr>`; }).join('')}</table></div>`;
+    const ls = S.graph.rels.filter(r => isLink(r) && (r.a === n.uid || r.b === n.uid));
+    if (ls.length) h += `<h4>Links and flows</h4><div class="scroll"><table>${ls.map(r => { const me = r.a === n.uid, x = r.props;
+        return `<tr class="click" data-rel="${r.i}"><td>${r.type === 'FLOW' ? (me ? '→' : '←') : '—'} ${esc(nname(me ? r.b : r.a))}</td><td>${esc([me ? x.a_interface : x.b_interface, me ? x.a_ip : x.b_ip].filter(Boolean).join(' '))}</td><td>${esc([x.type !== 'link' ? x.type : '', (x.services || []).join(', '), x.lag].filter(Boolean).join(' · '))}</td></tr>`; }).join('')}</table></div>`;
+  } else {
+    h += `<dl><dt>${esc(n.label.toLowerCase())}</dt><dd><b>${esc(nname(n.uid))}</b></dd>${fmt(p, ['name', 'sources', 'pages'])}</dl>`;
+    if (n.label === 'Zone') { const m = inn('IN_ZONE', n.uid).map(r => nname(r.a)); if (m.length) h += `<h4>Contains</h4><p>${esc(m.join(', '))}</p>`; }
+  }
+  return h;
+}
+function relHtml(r) {
+  const p = r.props, side = s => `<b>${esc(nname(r[s]))}</b> ${esc([p[s + '_interface'], p[s + '_ip'], p[s + '_zone'] ? 'zone ' + p[s + '_zone'] : ''].filter(Boolean).join(' · '))}${p[s + '_interfaces'] ? ` <span class="hint">(${esc(p[s + '_interfaces'].join(', '))})</span>` : ''}`;
+  return `<dl><dt>${r.type === 'FLOW' ? 'flow' : 'link'}</dt><dd><b>${esc(p.type || '')}</b> <span class="ty">${r.type}</span></dd><dt>${r.type === 'FLOW' ? 'from' : 'end a'}</dt><dd>${side('a')} <span class="hint">${esc(p.how_a || '')}</span></dd>
+    <dt>${r.type === 'FLOW' ? 'to' : 'end b'}</dt><dd>${side('b')} <span class="hint">${esc(p.how_b || '')}</span></dd>
+    ${fmt(p, ['uid', 'type', 'source', 'a_name', 'b_name', 'a_kind', 'b_kind', 'a_interface', 'b_interface', 'a_ip', 'b_ip', 'how_a', 'how_b', 'a_interfaces', 'b_interfaces', 'a_zone', 'b_zone'])}</dl>`;
+}
+function renderSel() {
+  const el = $('p-sel'); if (!sel) { el.innerHTML = HINT; return; }
+  let u = null, node = null, rel = null, h = '';
+  if (sel.t === 'u') { u = (UIDX[sel.id] || {}).u; if (u) { node = G.unit2node[u.key]; rel = G.unit2rel[u.key]; } }
+  else if (sel.t === 'n') { node = G.by[sel.id]; const k = node && (node.props.sources || [])[0]; u = k && UIDX[k] ? UIDX[k].u : null; }
+  else { rel = S.graph.rels[sel.id]; u = rel && UIDX[rel.props.source] ? UIDX[rel.props.source].u : null; }
+  if (!u && !node && !rel) { el.innerHTML = HINT; return; }
+  const nm = k => k && UIDX[k] ? esc(UIDX[k].u.name || UIDX[k].u.text.split('\n')[0] || k) : '—';
+  if (sel.t !== 'u') {              // selected in the graph: the stored result first
+    h += node ? nodeHtml(node) : relHtml(rel);
+    h += `<p>${u ? jump('Show in the drawing', `data-unit="${esc(u.key)}"`) : ''}${node && mode === 'graph' && GO.layout === 'hierarchical' && node.label !== 'Zone' ? ' · ' + jump('Put on top of the hierarchy', `data-root="${esc(node.uid)}"`) : ''}</p>`;
+  }
+  if (u && sel.t === 'u') {
+    h += `<dl><dt>role</dt><dd><b>${esc(u.role)}</b>${u.type ? ' · ' + esc(u.type) : ''}</dd><dt>name</dt><dd>${esc(u.name) || '—'}</dd>
+      <dt>text</dt><dd>${esc(u.text).replace(/\n/g, '<br>') || '—'}</dd>${u.text_color ? `<dt>text colour</dt><dd><i class="sw" style="background:${esc(u.text_color)}"></i>${esc(u.text_color)}</dd>` : ''}
+      <dt>stencil</dt><dd>${esc(u.master) || '— (drawn by hand)'}</dd>
+      <dt>decided by</dt><dd>${esc(u.rule)}${u.type_rule ? ' / ' + esc(u.type_rule) : ''}${u.source !== 'rule' ? ' (' + esc(u.source) + ')' : ''}</dd>
+      <dt>confidence</dt><dd>${u.conf}</dd><dt>shape</dt><dd>${esc(u.key)}</dd>
+      ${u.zone ? `<dt>inside</dt><dd>${nm(u.zone)}</dd>` : ''}
+      ${u.target ? `<dt>belongs to</dt><dd>${nm(u.target.key)} (${esc(u.target.kind)}${u.target.end ? ' ' + u.target.end : ''}, score ${u.target.score})</dd>` : ''}
+      ${u.ends ? ['a', 'b'].map(e => `<dt>end ${e}</dt><dd>${nm(u.ends[e].key)} <span class="hint">${esc(u.ends[e].how)}</span> ${esc(endTag(u.ends[e]))}</dd>`).join('') : ''}
+      ${u.lag ? `<dt>bundle</dt><dd>${esc(u.lag)}</dd>` : ''}${u.desc ? `<dt>description</dt><dd>${esc(u.desc)}</dd>` : ''}</dl>`;
+    h += (u.review || []).map(r => `<p class="msg">⚠ ${esc(r.message)}</p>`).join('');
+    const recs = [...(u.addrs || []).map(unitAddr), ...(u.ends ? ['a', 'b'].flatMap(e => (u.ends[e].addrs || []).map(a => ({...unitAddr(a), role: a.label || 'end ' + e + ' (' + nm(u.ends[e].key).replace(/&\w+;/g, '') + ')'}))) : [])];
+    if (recs.length) h += `<h4>Addresses read here</h4>` + addrTable(recs);
+    const f = fmt(u.fields) + fmt(u.props) + fmt(u.sd);
+    if (f) h += `<h4>Values read here</h4><dl>${f}</dl>`;
+    if (node || rel) h += `<h4>Stored as</h4><p>${node ? `${esc(node.label)} <b>${esc(nname(node.uid))}</b>` : `${rel.type} <b>${esc(nname(rel.a))}</b> – <b>${esc(nname(rel.b))}</b>`} · ${jump('show in the graph', node ? `data-node="${esc(node.uid)}"` : `data-relsel="${rel.i}"`)}</p>` + (node ? nodeHtml(node) : relHtml(rel));
+  }
+  if (LIVE && u) { const isEdge = u.role === 'edge', hasRemarks = (u.review || []).length || ((S.overrides || {})[u.key] || {}).ok;
+    h += `<form class="edit" name="edit"><div class="row hint">Correct this shape. Saved to overrides.json and applied on every run.</div>
+    <label>role</label><select name="role"><option value="">(rules decide)</option>${S.roles.map(r => `<option>${r}</option>`).join('')}</select>
+    <label>${isEdge ? 'link type' : 'kind'}</label><input name="type" list="types" placeholder="(rules decide)"><datalist id="types">${S.types.map(t => `<option>${esc(t)}`).join('')}</datalist>
+    <label>name</label><input name="name" placeholder="(rules decide)">
+    ${isEdge ? ['a', 'b'].map(e => `<label>end ${e} →</label><div style="display:flex;gap:6px"><input name="end_${e}" placeholder="(as found: ${nm(u.ends[e].key).replace(/&\w+;/g, '')})" style="flex:1;min-width:0"><button type="button" class="pickbtn" data-f="end_${e}">pick</button></div>`).join('')
+      : `<label>belongs to</label><div style="display:flex;gap:6px"><input name="attach_to" placeholder="shape key (for text)" style="flex:1;min-width:0"><button type="button" class="pickbtn" data-f="attach_to">pick</button></div>`}
+    <label>network</label><input name="network" placeholder="for short addresses here, e.g. 10.1.2.0/24">
+    <label>more</label><textarea name="props" rows="2" placeholder="one per line, e.g.&#10;latency_ms = 12.5&#10;provider = ACME"></textarea>
+    ${hasRemarks ? `<label class="row"><input type="checkbox" name="ok" style="width:auto"> the remarks on this shape are fine as they are (do not list them again)</label>` : ''}
+    <div class="row hint">“more”: extra properties for this device or link. Numbers and true/false are stored as such.</div>
+    <div class="row"><button class="primary">Save &amp; re-run</button><button type="button" id="clear">Remove correction</button></div></form>` + ruleMaker(u); }
+  el.innerHTML = h;
+  el.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => gotoUnit(b.dataset.unit));
+  el.querySelectorAll('[data-root]').forEach(b => b.onclick = () => { GO.hier = 'topology'; GO.root = b.dataset.root; syncBar(); redraw(); });
+  el.querySelectorAll('[data-node]').forEach(b => b.onclick = () => gotoNode(b.dataset.node));
+  el.querySelectorAll('[data-relsel]').forEach(b => b.onclick = () => gotoRel(+b.dataset.relsel));
+  el.querySelectorAll('tr[data-rel]').forEach(b => b.onclick = () => gotoRel(+b.dataset.rel));
+  if (LIVE && u) { const f = document.forms.edit, ov = (S.overrides || {})[u.key] || {};
+    for (const k of ['role', 'type', 'name', 'attach_to', 'network']) if (f[k]) f[k].value = ov[k] || '';
+    if (f.end_a) { f.end_a.value = (ov.connect || {}).a || ''; f.end_b.value = (ov.connect || {}).b || ''; }
+    if (f.ok) f.ok.checked = !!ov.ok;
+    f.props.value = Object.entries(ov.props || {}).map(([k, v]) => `${k} = ${Array.isArray(v) ? v.join(', ') : v}`).join('\n');
+    el.querySelectorAll('.pickbtn').forEach(b => b.onclick = () => { picking = b.dataset.f; $('busy').textContent = 'click the target shape in the drawing…'; if (mode !== 'draw') setMode('draw'); });
+    f.onsubmit = e => { e.preventDefault(); const patch = {}; for (const k of ['role', 'type', 'name', 'attach_to', 'network']) if (f[k]) patch[k] = f[k].value.trim() || null;
+      if (f.end_a) { const c = {}; if (f.end_a.value.trim()) c.a = f.end_a.value.trim(); if (f.end_b.value.trim()) c.b = f.end_b.value.trim(); patch.connect = Object.keys(c).length ? c : null; }
+      if (f.ok) patch.ok = f.ok.checked || null;
+      const pr = {}; f.props.value.split('\n').forEach(l => { const m = l.match(/^\s*([\w.-]+)\s*[=:]\s*(.+?)\s*$/); if (m) pr[m[1]] = m[2]; }); patch.props = Object.keys(pr).length ? pr : null;
+      apply('/api/override', {key: u.key, patch}); };
+    $('clear').onclick = () => apply('/api/override', {key: u.key, patch: null});
+    wireRuleMaker(u); }
+}
+const rxEsc = t => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function ruleOptions(u) {         // ways to say "all shapes like this one", taken from what this shape is
+  const o = [], isEdge = u.role === 'edge', first = (u.name || u.text.split('\n')[0] || '').trim();
+  if (u.master) { const base = u.master.replace(/[.\s]\d+$/, '');
+    o.push({label: `use the stencil “${base}”`, when: {master: `^${rxEsc(base)}([. ]\\d+)?$`}});
+    o.push({label: 'use a stencil whose name contains …', edit: base.split(/\s+/)[0], mk: v => ({master: v})}); }
+  if (u.f.image) o.push({label: 'are this same pasted picture', when: {image: `^${u.f.image}$`}});
+  if (isEdge) { if (u.line_color) o.push({label: `are lines in this colour (${u.line_color})`, when: {line_color: `^${u.line_color}$`}});
+    if (u.f.line_pattern > 1) o.push({label: 'are lines with this dash pattern', when: {line_pattern: u.f.line_pattern}});
+    o.push({label: 'are lines whose text matches …', edit: first ? rxEsc(first.split(/\s+/)[0]) : '', mk: v => ({text: v})}); }
+  else { if (!u.master && u.fill) o.push({label: `have this fill colour (${u.fill}) and no stencil`, when: {has_master: false, is_1d: false, fill: `^${u.fill}$`}});
+    if (!u.master && u.f.geom) o.push({label: `are drawn as a plain ${u.f.geom === 'ellipse' ? 'circle / ellipse' : 'rectangle'} (no stencil)`, when: {has_master: false, is_1d: false, has_image: false, geom: `^${u.f.geom}$`}});
+    const m = first.match(/^([A-Za-z]{2,})[-_ ]?\d/); 
+    o.push({label: 'have a text matching …', edit: m ? `^${m[1]}[-_ ]?\\d` : first ? `^${rxEsc(first.split(/\s+/)[0])}` : '', mk: v => ({text: v})}); }
+  (u.f.layers || []).forEach(l => o.push({label: `are on the layer “${l}”`, when: {layers: `^${rxEsc(l)}$`}}));
+  return o;
+}
+function ruleMaker(u) {
+  const o = ruleOptions(u), isEdge = u.role === 'edge', col = isEdge ? u.line_color : u.text_color;
+  let h = `<details id="mk"><summary>Make it a rule <small>– for all shapes like this one</small></summary><div class="mk">
+    <label>all shapes that</label><select id="mkWhen">${o.map((x, i) => `<option value="${i}">${esc(x.label)}</option>`).join('')}</select>
+    <label id="mkEditL" hidden>pattern</label><input id="mkEdit" hidden placeholder="text or regular expression">
+    <label>in</label><select id="mkScope"><option value="">all drawings</option><option value="file">this file only</option><option value="page">this page only</option></select>
+    ${isEdge ? '' : `<label>get the role</label><select id="mkRole"><option value="">(unchanged)</option>${S.roles.map(r => `<option>${r}</option>`).join('')}</select>`}
+    <label>${isEdge ? 'get the link type' : 'get the kind'}</label><input id="mkType" list="types" placeholder="${isEdge ? 'e.g. fibre, wireless, tunnel' : 'e.g. switch, router, firewall'}">
+    ${isEdge ? `<label>and the property</label><input id="mkProp" placeholder="optional, e.g. medium = fibre">` : ''}
+    <div class="row"><button type="button" id="mkPreview">Show what it catches</button><button type="button" id="mkSave" class="primary">Save rule &amp; re-run</button><span class="hint" id="mkInfo"></span></div>
+    <div class="row hint">The rule is stored in review_config.yaml and also applies to drawings you convert later. See the Rules tab.</div></div></details>`;
+  if (col && !/^#(000000|ffffff)$/i.test(col)) h += `<details><summary>This ${isEdge ? 'line' : 'text'} colour has a meaning <small><i class="sw" style="background:${esc(col)}"></i>${esc(col)}</small></summary><div class="mk">
+    <label>VLAN</label><input id="ckVlan" type="number" min="1" max="4094" placeholder="e.g. 20">
+    <label>network</label><input id="ckCidr" placeholder="e.g. 10.1.20.0/24">
+    <label>name</label><input id="ckName" placeholder="e.g. Management, fibre">
+    <div class="row"><button type="button" id="ckSave" class="primary">Save colour key &amp; re-run</button></div>
+    <div class="row hint">Short addresses written in this colour${isEdge ? ' / on lines of this colour' : ''} are completed from that network.</div></div></details>`;
+  return h;
+}
+function wireRuleMaker(u) {
+  const o = ruleOptions(u), isEdge = u.role === 'edge', f = document.forms.edit; if (!$('mkWhen')) return;
+  const sync = () => { const x = o[+$('mkWhen').value]; $('mkEdit').hidden = $('mkEditL').hidden = !x || !x.mk; if (x && x.mk && !$('mkEdit').dataset.touched) $('mkEdit').value = x.edit || ''; };
+  $('mkWhen').onchange = () => { delete $('mkEdit').dataset.touched; sync(); }; $('mkEdit').oninput = () => $('mkEdit').dataset.touched = 1; sync();
+  $('mkType').value = f.type.value || (u.type && !['unknown', 'link'].includes(u.type) ? u.type : '');
+  const build = () => { const x = o[+$('mkWhen').value]; if (!x) return null; const base = {...(x.mk ? x.mk($('mkEdit').value.trim()) : x.when)};
+    const here = UIDX[u.key] ? pagesFlat()[UIDX[u.key].i] : null, sc = $('mkScope').value;
+    if (here && sc) { base.file = `^${rxEsc(here.doc.name)}$`; if (sc === 'page') base.page = `^${rxEsc(here.page.name)}$`; }
+    if (x.mk && !$('mkEdit').value.trim()) { toast('Enter a pattern first.'); return null; }
+    const role = $('mkRole') ? $('mkRole').value : '', type = $('mkType').value.trim(), out = [], tag = Object.values(base).join(' ').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 30);
+    if (role) out.push({section: 'role', rule: {name: `my-${role}-${tag}`, when: base, set: {role}}});
+    if (type || (isEdge && $('mkProp').value.trim())) { const set = {}; if (type) set.type = type;
+      if (isEdge) { const m = $('mkProp').value.match(/^\s*([\w.-]+)\s*[=:]\s*(.+?)\s*$/); if (m) set[m[1]] = /^-?\d+(\.\d+)?$/.test(m[2]) ? +m[2] : m[2]; if (!type) set.type = u.type || 'link'; }
+      out.push({section: isEdge ? 'link' : 'type', rule: {name: `my-${set.type}-${tag}`, when: isEdge ? base : {role: role === 'container' || (!role && u.role === 'container') ? 'container' : 'node', ...base}, set}}); }
+    if (!out.length) { toast('Say what the shapes should become: a role and / or a kind.'); return null; }
+    return out; };
+  $('mkPreview').onclick = async () => { const r = build(); if (!r) return;
+    try { const p = await api('/api/preview', {section: r[0].section, when: r[0].section === 'type' ? r[0].rule.when : r[0].rule.when, set: r[0].rule.set});
+      // a kind rule only applies to devices: show the shapes by the condition alone when a role is set as well
+      $('mkInfo').textContent = `${p.count} shape${p.count === 1 ? '' : 's'} on ${p.pages} page${p.pages === 1 ? '' : 's'}, ${p.change} would change`; highlight(p.keys, 'what the rule catches'); } catch (e) {} };
+  $('mkSave').onclick = async () => { const r = build(); if (!r) return; highlight(null);
+    for (const x of r) if (!await apply('/api/rule', {action: 'add', section: x.section, rule: x.rule})) return; tab('rules'); };
+  if ($('ckSave')) $('ckSave').onclick = () => { const set = {}; if ($('ckVlan').value) set.vlan = +$('ckVlan').value; if ($('ckCidr').value.trim()) set.cidr = $('ckCidr').value.trim(); if ($('ckName').value.trim()) set.name = $('ckName').value.trim();
+    if (!Object.keys(set).length) return toast('Say what the colour means: a VLAN, a network or a name.');
+    apply('/api/colorkey', {entry: {color: isEdge ? u.line_color : u.text_color, on: isEdge ? 'line' : 'text', set}}); };
+}
+function gotoUnit(key) { const hit = UIDX[key]; if (!hit) return; cur = hit.i; $('page').value = cur; mode = 'draw'; sel = {t: 'u', id: key}; syncBar(); redraw();
+  const b = hit.u.bbox, pg = pagesFlat()[cur].page; focusOn((b[0] + b[2]) / 2 * K, (pg.height - (b[1] + b[3]) / 2) * K, 900); renderSel(); renderCtx(); tab('sel'); }
+function showPageOf(n) { const pf = pagesFlat(), ks = n.props.pages || [n.props.page]; if (GO.scope !== 'all' && !ks.includes(pageKey(pf[cur]))) { const i = pf.findIndex(pp => ks.includes(pageKey(pp))); if (i >= 0) { cur = i; $('page').value = i; renderCtx(); } } }
+function gotoNode(uid) { const n = G.by[uid]; if (!n) return; if (n.label !== 'Device' && n.label !== 'Segment' && n.label !== 'Zone') { sel = {t: 'n', id: uid}; renderSel(); tab('sel'); return; }
+  showPageOf(n); mode = 'graph'; sel = {t: 'n', id: uid}; syncBar(); redraw(); if (GP[uid]) focusOn(GP[uid][0], GP[uid][1], 900); renderSel(); tab('sel'); }
+function gotoRel(i) { const r = S.graph.rels[i]; if (!r) return; showPageOf(G.by[r.a]); mode = 'graph'; sel = {t: 'r', id: i}; syncBar(); redraw();
+  if (GP[r.a] && GP[r.b]) focusOn((GP[r.a][0] + GP[r.b][0]) / 2, (GP[r.a][1] + GP[r.b][1]) / 2, Math.max(700, Math.hypot(GP[r.a][0] - GP[r.b][0], GP[r.a][1] - GP[r.b][1]) * 1.6)); renderSel(); tab('sel'); }
+
+const TODO = {'unknown-type': 'Select it, set the kind, then “Make it a rule” for all shapes with that stencil.',
+  'ambiguous-label': 'Check what the text belongs to; pick another shape under “belongs to” if it is wrong.',
+  'orphan-text': 'Belongs to nothing found: pick what it belongs to, or give it the role “ignore”. Many of these: Rules › Texts.',
+  'stray-caption': 'A name far from any device: pick the device under “belongs to”.',
+  'dangling-link': 'One end of the line is open: pick the device under “end a / end b”. Many of these: Rules › Lines.',
+  'self-loop': 'Both ends found the same shape: pick the right device under “end a / end b”.',
+  'unmatched-reference': 'This bubble has no partner with the same content. Check the spelling in the drawing, or give it the role “label” / “ignore”.',
+  'reference-group': 'Three or more equal bubbles. How they are joined: Rules › Bubbles.',
+  'ambiguous-reference': 'The bubble sits between two devices: connect it by hand with a stub line override (“end a”).',
+  'ambiguous-address': 'Several networks fit: enter the right one under “network”.', 'unresolved-ip': 'No network found: enter one under “network”.',
+  'address-plan-other-page': 'Fine if the pages show the same network; otherwise Rules › Addresses.',
+  'same-name': 'Decide under Rules › Devices whether equal names mean the same device.', 'repeated-name': 'A name used several times on one page is taken as a caption.',
+  'type-conflict': 'The same device is drawn with different icons: set the kind on one of them.', 'duplicate-ip': 'Two names share an address: check the drawing.',
+  'crypto-sides': 'Write red / black at the link end in the drawing, or extend the words and colours under Rules › Advanced (crypto.sides).',
+  'mixed-domain': 'A red and a black network touch without a crypto gateway in between: check the wiring.',
+  'low-confidence': 'Guessed from position. If it is right, accept it.', 'link-data-unmatched': 'A row of the link data file names two devices without a link.'};
+function renderReview() {
+  const items = S.review.slice().sort((a, b) => (a.severity === 'warn' ? 0 : 1) - (b.severity === 'warn' ? 0 : 1));
+  const kinds = {}; items.forEach(r => kinds[r.kind] = (kinds[r.kind] || 0) + 1);
+  const acc = Object.entries(S.overrides || {}).filter(([, v]) => v.ok).map(([k]) => k);
+  $('p-rev').innerHTML = (S.errors || []).map(e => `<p class="msg">${esc(e)}</p>`).join('') + (S.llm || []).map(e => `<p class="hint">LLM: ${esc(e)}</p>`).join('') +
+    S.docs.flatMap(d => d.warnings.map(w => `<p class="msg">${esc(d.name)}: ${esc(w)}</p>`)).join('') +
+    (Object.keys(kinds).length > 1 ? `<p><select id="rvKind"><option value="">all ${items.length} remarks</option>${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<option value="${esc(k)}">${esc(k)} (${n})</option>`).join('')}</select></p>` : '') +
+    `<div id="rvList"></div>` + (LIVE && acc.length ? `<p class="hint">${acc.length} shape${acc.length === 1 ? '' : 's'} with accepted remarks are not listed. <button type="button" class="linkish" id="rvRestore">List them again</button></p>` : '');
+  const list = kind => { const rows = items.map((r, i) => [r, i]).filter(([r]) => !kind || r.kind === kind);
+    $('rvList').innerHTML = rows.length ? rows.map(([r, i]) => `<div class="item sev-${r.severity}" data-i="${i}"><b>${esc(r.kind)}</b> ${esc(r.message)}
+        ${TODO[r.kind] ? `<small>→ ${esc(TODO[r.kind])}</small>` : ''}<small>${esc(r.key)}${LIVE && r.key ? ` · <button type="button" class="linkish" data-ok="${esc(r.key)}">accept as it is</button>` : ''}</small></div>`).join('') : '<p class="hint">Nothing to review.</p>';
+    $('rvList').querySelectorAll('.item').forEach(n => n.onclick = e => { if (e.target.dataset.ok) return; const k = items[+n.dataset.i].key; if (k) gotoUnit(k); });
+    $('rvList').querySelectorAll('[data-ok]').forEach(b => b.onclick = () => apply('/api/override', {key: b.dataset.ok, patch: {ok: true}})); };
+  list(''); if ($('rvKind')) $('rvKind').onchange = e => list(e.target.value);
+  if ($('rvRestore')) $('rvRestore').onclick = () => apply('/api/override', {patches: Object.fromEntries(acc.map(k => [k, {ok: null}]))});
+}
+
+// ------------------------------------------------------------------ Rules tab: settings, own rules, rules at work, the file behind it
+function renderRules() {
+  const el = $('p-rules'), G2 = S.gui;
+  if (!LIVE || !G2) { el.innerHTML = `<p class="hint">Settings and rules can be changed when this page is opened with <code>visio2graph review &lt;files&gt; -o &lt;folder&gt;</code>. This report is a read-only copy.</p>`; return; }
+  const open = new Set([...el.querySelectorAll('details[open]')].map(d => d.dataset.k)), groups = {};
+  G2.settings.forEach(x => (groups[x.group] ??= []).push(x));
+  const ctl = x => x.kind === 'bool' ? `<select data-p="${x.path}"><option value="true"${x.value === true ? ' selected' : ''}>yes</option><option value="false"${x.value === false ? ' selected' : ''}>no</option></select>`
+    : x.kind === 'choice' ? `<select data-p="${x.path}">${Object.entries(x.options).map(([k, l]) => `<option value="${esc(k)}"${k === x.value ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+    : x.kind === 'text' ? `<input type="text" data-p="${x.path}" value="${esc(x.value ?? '')}" placeholder="(none)" style="width:190px">`
+    : `<input type="number" data-p="${x.path}" value="${esc(x.value ?? '')}" min="${x.range[0]}" max="${x.range[1]}" step="${x.range[2]}">`;
+  let h = `<p class="hint">Changes here are saved to <code>${esc(G2.path)}</code> and the drawings are converted again at once. The same file works on the command line.</p>`;
+  h += Object.entries(groups).map(([g, xs]) => `<details data-k="g-${esc(g)}"${open.has('g-' + g) ? ' open' : ''}><summary>${esc(g)} <small>${xs.filter(x => x.mine).length ? xs.filter(x => x.mine).length + ' changed' : ''}</small></summary>${xs.map(x =>
+      `<div class="set${x.mine ? ' mine' : ''}"><span>${esc(x.label)}</span><span>${ctl(x)}${x.mine ? ` <button type="button" class="linkish" data-reset="${x.path}" title="back to ${esc(String(x.default))}">reset</button>` : ''}</span>
+       ${x.help || x.from_file ? `<span class="hint">${esc(x.help)}${x.from_file ? ' (set by a config file given on the command line)' : ''}</span>` : ''}
+       ${x.path === 'pages.exclude' ? `<span class="hint"><button type="button" class="linkish" id="skipPage">Skip the page shown now</button> (${esc(pagesFlat()[cur] ? pagesFlat()[cur].page.name : '')})</span>` : ''}</div>`).join('')}</details>`).join('');
+  const mine = G2.rules.filter(r => r.mine), sec = {role: 'role', type: 'kind', link: 'link type'}, cond = r => JSON.stringify(r.when).replace(/^\{|\}$/g, '').replace(/"/g, '');
+  h += `<details data-k="mine"${open.has('mine') || mine.length ? ' open' : ''}><summary>Your rules <small>${mine.length + G2.color_keys.length || 'none yet – select a shape and “Make it a rule”'}</small></summary>
+    ${mine.length ? `<table>${mine.map(r => `<tr><td><button type="button" class="linkish" data-show="${esc(r.section)}|${esc(r.name)}">${esc(cond(r))}</button></td><td>→ ${esc(sec[r.section])} <b>${esc(Object.entries(r.set).map(([k, v]) => k === 'role' || k === 'type' ? v : k + '=' + v).join(', '))}</b></td><td class="num">${r.hits}×</td><td><button type="button" class="linkish" data-del="${esc(r.name)}">delete</button></td></tr>`).join('')}</table>` : ''}
+    ${G2.color_keys.length ? `<table>${G2.color_keys.map((k, i) => `<tr><td><i class="sw" style="background:${esc(k.color)}"></i>${esc(k.color)} ${esc(k.on)}</td><td>→ ${esc(Object.entries(k.set).map(([a, b]) => a + ' ' + b).join(', '))}</td><td><button type="button" class="linkish" data-delck="${i}">delete</button></td></tr>`).join('')}</table>` : ''}</details>`;
+  const work = G2.rules.filter(r => r.hits || !r.enabled).sort((a, b) => b.hits - a.hits);
+  h += `<details data-k="work"${open.has('work') ? ' open' : ''}><summary>Rules at work <small>${work.length} of ${G2.rules.length} decided something here</small></summary>
+    <p class="hint">Click a rule to see what it decided. Switch a rule off if it gets your drawings wrong; the next rule in line then decides.</p>
+    <div class="scroll"><table><tr><th>decides</th><th>rule</th><th>shapes</th><th></th></tr>${work.map(r => `<tr><td>${esc(sec[r.section])}</td><td><button type="button" class="linkish" data-show="${esc(r.section)}|${esc(r.name)}">${esc(r.name)}</button>${r.mine ? ' <span class="ty">yours</span>' : ''}</td><td class="num">${r.hits}</td>
+      <td><button type="button" class="linkish" data-toggle="${esc(r.name)}" data-en="${r.enabled ? 0 : 1}">${r.enabled ? 'switch off' : 'switch on'}</button></td></tr>`).join('')}</table></div></details>`;
+  h += `<details data-k="adv"${open.has('adv') ? ' open' : ''}><summary>Advanced <small>the saved file as text</small></summary>
+    <p class="hint">Everything above, as it is stored. Any setting of the tool can be written here (see the commented default: <code>visio2graph init-config my.yaml</code>). It is checked before it is saved.</p>
+    <textarea class="yaml" id="rcYaml" spellcheck="false">${esc(G2.yaml)}</textarea>
+    <p><button type="button" class="primary" id="rcSave">Check, save &amp; re-run</button> <a href="/api/review_config.yaml" download="review_config.yaml">Download</a></p></details>`;
+  el.innerHTML = h;
+  el.querySelectorAll('[data-p]').forEach(c => c.onchange = () => apply('/api/config', {set: {[c.dataset.p]: c.tagName === 'SELECT' && ['true', 'false'].includes(c.value) ? c.value === 'true' : c.value}}));
+  el.querySelectorAll('[data-reset]').forEach(b => b.onclick = () => apply('/api/config', {set: {[b.dataset.reset]: null}}));
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => apply('/api/rule', {action: 'remove', name: b.dataset.del}));
+  el.querySelectorAll('[data-delck]').forEach(b => b.onclick = () => apply('/api/colorkey', {index: +b.dataset.delck}));
+  el.querySelectorAll('[data-toggle]').forEach(b => b.onclick = () => apply('/api/rule', {action: 'toggle', name: b.dataset.toggle, enabled: b.dataset.en === '1'}));
+  el.querySelectorAll('[data-show]').forEach(b => b.onclick = () => { const [section, name] = b.dataset.show.split('|');
+    const keys = Object.values(UIDX).map(x => x.u).filter(u => !u.key.endsWith('~stub') && (section === 'role' ? u.rule === name : u.type_rule === name && (u.role === 'edge') === (section === 'link'))).map(u => u.key);
+    if (!keys.length) return toast('This rule decided nothing in these drawings.'); if (mode !== 'draw') setMode('draw'); highlight(keys, `decided by “${name}” (${keys.length})`); });
+  $('rcSave').onclick = () => apply('/api/yaml', {text: $('rcYaml').value});
+  if ($('skipPage')) $('skipPage').onclick = () => { const pp = pagesFlat()[cur]; if (!pp) return; const curv = (G2.settings.find(x => x.path === 'pages.exclude') || {}).value || '', one = `^${rxEsc(pp.page.name)}$`;
+    apply('/api/config', {set: {'pages.exclude': curv ? `(${curv})|${one}` : one}}); };
+}
+
+const DATA = {
+  Device: {label: 'Devices', cols: ['name', 'kind', 'addresses', 'ports', 'area', 'domain', 'model'], rows: () => S.graph.nodes.filter(n => n.label === 'Device').map(n => ({uid: n.uid, c: [nname(n.uid), n.props.type, (n.props.ips || []).join(', '), out('HAS_INTERFACE', n.uid).length || '', out('IN_ZONE', n.uid).map(r => nname(r.b)).join(', '), n.props.security_domain || '', [n.props.vendor, n.props.model].filter(Boolean).join(' ')]}))},
+  Link: {label: 'Links', cols: ['from', 'port', 'to', 'port', 'subnet', 'details'], rows: () => S.graph.rels.filter(r => r.type === 'CONNECTED_TO').map(r => { const p = r.props; return {rel: r.i, c: [nname(r.a), [p.a_interface, p.a_ip].filter(Boolean).join(' '), nname(r.b), [p.b_interface, p.b_ip].filter(Boolean).join(' '), (p.cidrs || []).join(', '),
+    [p.type !== 'link' ? p.type : '', p.via_reference ? 'bubble ' + p.via_reference : '', p.a_side || p.b_side ? [p.a_side, p.b_side].map(x => x || '–').join(' | ') : '', p.lag, p.trunk ? 'trunk' : '', (p.vlans || []).length ? 'VLAN ' + (p.vlans.length > 6 ? p.vlans[0] + '–' + p.vlans[p.vlans.length - 1] : p.vlans.join(',')) : '', p.speed_mbps ? p.speed_mbps + ' Mbit/s' : '', p.cost != null ? 'cost ' + p.cost : '', (p.protocols || []).join(' ')].filter(Boolean).join(' · ')]}; })},
+  Flow: {label: 'Flows / rules', cols: ['from', 'to', 'services', 'action'], rows: () => S.graph.rels.filter(r => r.type === 'FLOW').map(r => ({rel: r.i, c: [nname(r.a), nname(r.b), (r.props.services || []).join(', '), r.props.action || '']}))},
+  Interface: {label: 'Ports', cols: ['device', 'port', 'kind', 'speed', 'VLAN', 'addresses'], rows: () => S.graph.nodes.filter(n => n.label === 'Interface').map(n => ({uid: (inn('HAS_INTERFACE', n.uid)[0] || {}).a, c: [n.props.device, n.props.name, n.props.kind || '', n.props.speed_mbps || '', n.props.vlan ?? '', out('HAS_IP', n.uid).map(r => G.by[r.b].props.address).join(', ')]}))},
+  IPAddress: {label: 'Addresses', cols: ['address', 'device', 'port', 'VLAN', 'role', 'scope', 'completed from'], rows: () => S.graph.nodes.filter(n => n.label === 'IPAddress').sort((a, b) => (a.props.address_int || 0) - (b.props.address_int || 0)).map(n => { const r = inn('HAS_IP', n.uid)[0], o = r && G.by[r.a], dev = o && (o.label === 'Interface' ? (inn('HAS_INTERFACE', o.uid)[0] || {}).a : o.uid);
+    return {uid: dev, c: [n.props.address + (n.props.prefixlen != null ? '/' + n.props.prefixlen : ''), dev ? nname(dev) : '', o && o.label === 'Interface' ? o.props.name : '', n.props.vlan ?? '', n.props.role || (n.props.virtual ? 'virtual' : ''), n.props.scope || '', how(n.props.derived_by)]}; })},
+  Subnet: {label: 'Subnets', cols: ['subnet', 'name', 'VLAN', 'addresses', 'gateway', 'size'], rows: () => S.graph.nodes.filter(n => n.label === 'Subnet').sort((a, b) => (a.props.first_int || 0) - (b.props.first_int || 0)).map(n => ({uid: n.uid, c: [n.props.cidr, n.props.name || '', n.props.vlan ?? '', inn('IN_SUBNET', n.uid).length || '', n.props.gateway || '', n.props.size ?? '']}))},
+  Vlan: {label: 'VLANs', cols: ['id', 'name', 'subnets', 'ports', 'devices'], rows: () => S.graph.nodes.filter(n => n.label === 'Vlan').sort((a, b) => a.props.id - b.props.id).map(n => ({uid: n.uid, c: [n.props.id, n.props.name || '', out('HAS_SUBNET', n.uid).map(r => G.by[r.b].props.cidr).join(', '), inn('IN_VLAN', n.uid).length || '', inn('HAS_VLAN', n.uid).map(r => nname(r.a)).join(', ')]}))},
+  Zone: {label: 'Areas', cols: ['name', 'kind', 'networks', 'devices'], rows: () => S.graph.nodes.filter(n => n.label === 'Zone').map(n => ({uid: n.uid, c: [nname(n.uid), n.props.type, (n.props.cidrs || []).join(', '), inn('IN_ZONE', n.uid).length || '']}))},
+};
+function renderData() {
+  const d = DATA[dataKind], all = d.rows(), rows = all.filter(r => match(r.c.join(' '))), cap = 400;
+  $('p-data').innerHTML = `<p><select id="dKind">${Object.entries(DATA).map(([k, v]) => `<option value="${k}"${k === dataKind ? ' selected' : ''}>${v.label}</option>`).join('')}</select>
+    <span class="hint">${rows.length}${q ? ' of ' + all.length : ''} ${q ? 'match the search' : 'in total'} · stored typed, see Selection</span></p>
+    <div class="scroll"><table><tr>${d.cols.map(c => `<th>${c}</th>`).join('')}</tr>${rows.slice(0, cap).map((r, i) => `<tr class="click" data-i="${i}">${r.c.map(c => `<td${typeof c === 'number' ? ' class="num"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>
+    ${rows.length > cap ? `<p class="hint">Showing the first ${cap}. Use the search box to narrow down.</p>` : ''}`;
+  $('dKind').onchange = e => { dataKind = e.target.value; renderData(); };
+  $('p-data').querySelectorAll('tr.click').forEach(tr => tr.onclick = () => { const r = rows[+tr.dataset.i]; if (r.rel != null) gotoRel(r.rel); else if (r.uid) gotoNode(r.uid); });
+}
+function renderCtx() {
+  const pf = pagesFlat(), pp = pf[cur], c = pp && pp.page.context, el = $('p-ctx');
+  const by = {}; S.graph.nodes.filter(n => n.label === 'IPAddress').forEach(n => { const k = n.props.derived_by || ''; by[k] = (by[k] || 0) + 1; });
+  let h = `<p class="hint">What the drawing itself declares, and how it was used to complete shortened addresses. Scope: ${S.context_scope === 'page' ? 'each page on its own' : 'declarations apply to all pages of a file'} (config: context.scope).</p>`;
+  h += `<h4>How addresses were completed (all files)</h4><table>${Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc(k ? how(k) : 'written in full')}</td><td class="num">${v}</td></tr>`).join('')}</table>`;
+  if (!c) { el.innerHTML = h + '<p class="hint">No context for this page.</p>'; return; }
+  const ck = c.color_keys || [], colOf = v => (ck.find(k => (k.vlans || []).includes(+v)) || {}).color;
+  const vl = Object.keys(c.vlan_nets || {}).concat(Object.keys(c.vlan_names || {})).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b);
+  h += `<h4>VLAN table on “${esc(pp.page.name)}”</h4>` + (vl.length ? `<table><tr><th>VLAN</th><th>name</th><th>subnet</th></tr>${vl.map(v => `<tr><td class="num">${colOf(v) ? `<i class="sw" style="background:${esc(colOf(v))}"></i>` : ''}${v}</td><td>${esc((c.vlan_names || {})[v] || '')}</td><td>${esc(((c.vlan_nets || {})[v] || []).join(', '))}</td></tr>`).join('')}</table>` : '<p class="hint">none</p>');
+  const nn = (c.note_nets || []).filter(n => !Object.values(c.vlan_nets || {}).flat().includes(n));
+  h += `<h4>Networks declared in notes</h4>` + (nn.length ? `<p>${nn.map(esc).join(', ')}</p>` : '<p class="hint">none</p>');
+  h += `<h4>Colour keys</h4>` + (ck.length ? `<table><tr><th>colour</th><th>on</th><th>means</th><th>from</th></tr>${ck.map(k => `<tr${k.source && UIDX[k.source] ? ` class="click" data-unit="${esc(k.source)}"` : ''}><td><i class="sw" style="background:${esc(k.color)}"></i>${esc(k.color)}</td><td>${esc(k.on)}</td><td>${esc([(k.vlans || []).length ? 'VLAN ' + k.vlans.join(',') : '', (k.cidrs || []).join(', '), k.name, k.type].filter(Boolean).join(' · '))}</td><td>${k.source ? 'drawing' : 'config'}</td></tr>`).join('')}</table>` : '<p class="hint">none (learned from coloured VLAN tables and legends, or set in config: color_keys)</p>');
+  if (pp.page.learned_direction) h += `<h4>Caption habit learned</h4><p>Loose captions on this page sit mostly <b>${esc(typeof pp.page.learned_direction === 'object' ? JSON.stringify(pp.page.learned_direction) : pp.page.learned_direction)}</b> of their device.</p>`;
+  el.innerHTML = h; el.querySelectorAll('[data-unit]').forEach(b => b.onclick = () => gotoUnit(b.dataset.unit));
+}
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# CASE: site / branch designs - every device captioned with name, address, mask and gateway;
+# site boxes titled with name + subnet; coloured department boxes nested inside a site;
+# PCs joined to their switch by shared lines.
+# Tested on: examples/diagrams/branch_wan.vsdx (re-drawn from a published student design).
+#
+# Defaults already handle: "Gateway:10.93.2.1" is stored as gateway (never as the device's own
+# address); a mask on its own line gives the device's subnet; shared lines resolve to the switch.
+
+type_rules_prepend:
+  - {name: department, when: {role: container, line_color_name: "purple|blue|cyan|red|green|orange"}, set: {type: department}}
+  - {name: site, when: {role: container, text: "\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+"}, set: {type: site}}
+
+merge:
+  by_ip: true              # a device drawn on several sheets is recognised by its address
